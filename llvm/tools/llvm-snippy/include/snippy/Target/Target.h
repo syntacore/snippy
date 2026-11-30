@@ -609,6 +609,9 @@ public:
   virtual void copyRegToReg(InstructionGenerationContext &IGC, MCRegister Rs,
                             MCRegister Rd) const = 0;
 
+  virtual void swapRegs(InstructionGenerationContext &IGC, MCRegister First,
+                        MCRegister Second) const = 0;
+
   virtual MachineInstr *loadSymbolAddress(InstructionGenerationContext &IGC,
                                           unsigned DestReg,
                                           const GlobalValue *Target) const = 0;

@@ -1618,6 +1618,11 @@ static void finalizeFunction(MachineFunction &MF,
 
   // User may ask for last instruction to be return.
   if (PassCfg.InstrsGenerationConfig.useRetAsLastInstr()) {
+    // The exit epilogue moves the return target to architectural RA when
+    // restoring external SP would otherwise clobber it. Secondary returns
+    // above continue to use the configured RA register.
+    if (ProgCtx.hasExternalStack() && RA == SnippyTgt.getStackPointer())
+      RA = SnippyTgt.getReturnAddress();
     SnippyTgt.generateReturn(InstrGenCtx, RA)->setPreInstrSymbol(MF, ExitSym);
     return;
   }

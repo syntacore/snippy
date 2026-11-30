@@ -1,0 +1,49 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -mtriple=riscv32 |& FileCheck %s
+# RUN: llvm-snippy %s -mtriple=riscv64 |& FileCheck %s
+
+# Only the final root return uses architectural RA. Calls and
+# secondary returns must continue to use the configured RA register.
+# CHECK-LABEL: Machine Instruction dump for <SnippyFunction> start
+# CHECK-NEXT: Generated MI_0: $x1 = XOR $x1, $x2
+# CHECK-NEXT: Generated MI_1: $x2 = XOR $x2, $x1
+# CHECK-NEXT: Generated MI_2: $x1 = XOR $x1, $x2
+# CHECK: $x2 = PseudoJALCall
+# CHECK: $x2 = {{L[WD]}} $x1, 0
+# CHECK-NEXT: $x1 = ADDI $x1, 16
+# CHECK-NEXT: $x1 = XOR $x1, $x2
+# CHECK-NEXT: $x2 = XOR $x2, $x1
+# CHECK-NEXT: $x1 = XOR $x1, $x2
+# CHECK-NEXT: PseudoJALRRet $x1,
+# CHECK-NEXT: Machine Instruction dump for <SnippyFunction> end
+# CHECK: Machine Instruction dump for <fun{{[0-9]+}}> start
+# CHECK: PseudoJALRRet $x2,
+
+options:
+  num-instrs: 1000
+  function-number: 4
+  function-layers: 3
+  num-instr-ancil: 50
+  external-stack: true
+  preserve-ra: true
+  redefine-ra: reg::X2
+  redefine-sp: reg::X1
+  last-instr: RET
+  dump-mi: true
+  verify-mi: true
+
+sections:
+  - name: code
+    VMA: 0x1000
+    SIZE: 0x60000
+    LMA: 0x1000
+    ACCESS: rx
+  - name: data
+    VMA: 0x80000
+    SIZE: 0x7f000
+    LMA: 0x80000
+    ACCESS: rw
+
+histogram:
+  - [ADD, 1.0]
+  - [JAL, 0.2]

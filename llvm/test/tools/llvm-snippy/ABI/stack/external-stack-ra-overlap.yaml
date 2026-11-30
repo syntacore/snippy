@@ -1,0 +1,70 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -mtriple=riscv32 -redefine-sp=reg::X6 -last-instr=RET \
+# RUN:   |& FileCheck %s --check-prefixes=ENTRY,COPY,RV32
+# RUN: llvm-snippy %s -mtriple=riscv64 -redefine-sp=reg::X6 -last-instr=RET \
+# RUN:   |& FileCheck %s --check-prefixes=ENTRY,COPY,RV64
+# RUN: llvm-snippy %s -mtriple=riscv32 -redefine-sp=reg::X1 -last-instr=RET \
+# RUN:   |& FileCheck %s --check-prefixes=SWAP,RV32
+# RUN: llvm-snippy %s -mtriple=riscv64 -redefine-sp=reg::X1 -last-instr=RET \
+# RUN:   |& FileCheck %s --check-prefixes=SWAP,RV64
+# RUN: llvm-snippy %s -mtriple=riscv32 -redefine-sp=reg::X6 -last-instr=EBREAK \
+# RUN:   |& FileCheck %s --check-prefixes=ENTRY,STOP
+
+# Capture external SP before overwriting it with incoming RA.
+# ENTRY: Machine Instruction dump for <SnippyFunction> start
+# ENTRY-NEXT: Generated MI_0: $x6 = ADD $x2, $x0
+# ENTRY-NEXT: Generated MI_1: $x2 = ADD $x1, $x0
+# ENTRY-NEXT: Generated MI_2: $x6 = ADDI $x6, -16
+
+# Exchange incoming RA/SP without a temporary when both transfers overlap.
+# SWAP: Machine Instruction dump for <SnippyFunction> start
+# SWAP-NEXT: Generated MI_0: $x1 = XOR $x1, $x2
+# SWAP-NEXT: Generated MI_1: $x2 = XOR $x2, $x1
+# SWAP-NEXT: Generated MI_2: $x1 = XOR $x1, $x2
+# SWAP-NEXT: Generated MI_3: $x1 = ADDI $x1, -16
+
+# RV32-NEXT: SW $x2, $[[SP:x[16]]], 0
+# RV64-NEXT: SD $x2, $[[SP:x[16]]], 0
+# RV32: $x2 = LW $[[SP]], 0
+# RV64: $x2 = LD $[[SP]], 0
+# RV32-NEXT: $[[SP]] = ADDI $[[SP]], 16
+# RV64-NEXT: $[[SP]] = ADDI $[[SP]], 16
+
+# Restore architectural SP and return through architectural RA.
+# COPY-NEXT: $x1 = ADD $x2, $x0
+# COPY-NEXT: $x2 = ADD $x6, $x0
+# COPY-NEXT: PseudoJALRRet $x1,
+# SWAP-NEXT: $x1 = XOR $x1, $x2
+# SWAP-NEXT: $x2 = XOR $x2, $x1
+# SWAP-NEXT: $x1 = XOR $x1, $x2
+# SWAP-NEXT: PseudoJALRRet $x1,
+
+# A non-returning exit only needs to restore external SP.
+# STOP-NEXT: SW $x2, $x6, 0
+# STOP: $x2 = LW $x6, 0
+# STOP-NEXT: $x6 = ADDI $x6, 16
+# STOP-NEXT: $x2 = ADD $x6, $x0
+# STOP-NEXT: EBREAK
+
+options:
+  num-instrs: 4
+  external-stack: true
+  preserve-ra: true
+  redefine-ra: reg::X2
+  dump-mi: true
+  verify-mi: true
+
+sections:
+  - name: code
+    VMA: 0x1000
+    SIZE: 0x60000
+    LMA: 0x1000
+    ACCESS: rx
+  - name: data
+    VMA: 0x80000
+    SIZE: 0x7f000
+    LMA: 0x80000
+    ACCESS: rw
+
+histogram:
+  - [ADD, 1.0]

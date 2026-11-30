@@ -128,6 +128,10 @@ public:
 
   void generateStackInitialization(InstructionGenerationContext &IGC);
   void generateStackTermination(InstructionGenerationContext &IGC);
+  void generateEntryInitialization(InstructionGenerationContext &IGC,
+                                   ArrayRef<MCRegister> SpilledToMem);
+  void generateExitTermination(InstructionGenerationContext &IGC,
+                               RegPoolWrapper &RP);
 
   std::pair<MachineBasicBlock *, MachineBasicBlock::iterator>
   findPlaceForPrologue(MachineFunction &MF);
@@ -346,6 +350,83 @@ static void generateSpillToMem(InstructionGenerationContext &IGC,
   });
 }
 
+void PrologueEpilogueInsertion::generateEntryInitialization(
+    InstructionGenerationContext &IGC, ArrayRef<MCRegister> SpilledToMem) {
+  // Utility spills may allocate scratch registers before the incoming ABI
+  // values have been captured. Protect external SP until stack initialization
+  // consumes it, and incoming RA until its copy consumes it. Release these
+  // reservations afterward so the ABI registers can be reused as scratch.
+  // If the selected RA is ABI SP, copying RA first would overwrite incoming SP;
+  // keep both inputs protected until the deferred copy or swap consumes them.
+
+  auto &ProgCtx = IGC.ProgCtx;
+  const auto &SnippyTgt = ProgCtx.getLLVMState().getSnippyTarget();
+  auto RA = getRAFor(*IGC.MBB.getParent());
+  auto RAABI = SnippyTgt.getReturnAddress();
+  auto SPABI = SnippyTgt.getStackPointer();
+  auto EntryRP = IGC.pushRegPool();
+  if (ProgCtx.hasExternalStack()) {
+    // Incoming SP remains live until stack initialization captures it.
+    EntryRP->addReserved(SPABI);
+    IGC.MBB.addLiveIn(SPABI);
+  }
+  if (!ProgCtx.hasExternalStack() || RA != SPABI) {
+    if (RA != RAABI) {
+      // Protect the source only while copying it. Later initialization may
+      // reuse RAABI as scratch once the incoming return address is in RA.
+      auto CopyRP = IGC.pushRegPool();
+      CopyRP->addReserved(RAABI);
+      IGC.MBB.addLiveIn(RAABI);
+      SnippyTgt.copyRegToReg(IGC, RAABI, RA);
+    }
+    generateSpillToMem(IGC, SpilledToMem);
+    generateStackInitialization(IGC);
+    return;
+  }
+
+  // Both incoming values must survive until the external stack has been
+  // captured. In particular, copying RA first would destroy incoming SP.
+  EntryRP->addReserved(RAABI);
+  IGC.MBB.addLiveIn(RAABI);
+  generateSpillToMem(IGC, SpilledToMem);
+  if (ProgCtx.getStackPointer() == RAABI) {
+    // The swap also initializes internal SP; do not initialize it again.
+    SnippyTgt.swapRegs(IGC, RAABI, SPABI);
+    return;
+  }
+
+  generateStackInitialization(IGC);
+  SnippyTgt.copyRegToReg(IGC, RAABI, RA);
+}
+
+void PrologueEpilogueInsertion::generateExitTermination(
+    InstructionGenerationContext &IGC, RegPoolWrapper &RP) {
+  auto &ProgCtx = IGC.ProgCtx;
+  const auto &SnippyTgt = ProgCtx.getLLVMState().getSnippyTarget();
+  const auto &PassCfg =
+      getAnalysis<GeneratorContextWrapper>().getContext().getConfig().PassCfg;
+  if (!ProgCtx.hasExternalStack() ||
+      getRAFor(*IGC.MBB.getParent()) != SnippyTgt.getStackPointer() ||
+      !PassCfg.InstrsGenerationConfig.useRetAsLastInstr()) {
+    generateStackTermination(IGC);
+    return;
+  }
+
+  // Move the return target to architectural RA before restoring external SP.
+  // Reserve it in the caller's pool so subsequent memory reloads cannot use it
+  // as scratch after this helper returns.
+  auto RAABI = SnippyTgt.getReturnAddress();
+  RP.addReserved(RAABI);
+  if (ProgCtx.getStackPointer() == RAABI) {
+    // Restoring SP and moving RA form a cycle, just as on entry.
+    SnippyTgt.swapRegs(IGC, RAABI, SnippyTgt.getStackPointer());
+    return;
+  }
+
+  SnippyTgt.copyRegToReg(IGC, SnippyTgt.getStackPointer(), RAABI);
+  generateStackTermination(IGC);
+}
+
 bool PrologueEpilogueInsertion::insertPrologue(
     MachineFunction &MF, ArrayRef<MCRegister> SpilledToStack,
     ArrayRef<MCRegister> SpilledToMem) {
@@ -370,14 +451,8 @@ bool PrologueEpilogueInsertion::insertPrologue(
   // for address forming.
   for (auto SpillReg : SpilledToStack)
     RP->addReserved(SpillReg);
-  if (IsEntry) {
-    auto RA = getRAFor(MF);
-    auto RAABI = SnippyTgt.getReturnAddress();
-    if (RA != RAABI)
-      SnippyTgt.copyRegToReg(InstrGenCtx, RAABI, RA);
-    generateSpillToMem(InstrGenCtx, SpilledToMem);
-    generateStackInitialization(InstrGenCtx);
-  }
+  if (IsEntry)
+    generateEntryInitialization(InstrGenCtx, SpilledToMem);
 
   bool StaticStack = ProgCtx.getConfig().StaticStack;
   if (StaticStack) {
@@ -455,7 +530,7 @@ bool PrologueEpilogueInsertion::insertEpilogue(
   });
 
   if (IsExit && !ProgCtx.getConfig().StaticStack)
-    generateStackTermination(InstrGenCtx);
+    generateExitTermination(InstrGenCtx, *RP);
 
   if (IsExit && !SpilledToMem.empty()) {
     // Reload order is indifferent when loading from memory.

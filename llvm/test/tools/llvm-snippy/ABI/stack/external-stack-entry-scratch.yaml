@@ -1,0 +1,61 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -mtriple=riscv32 |& FileCheck %s --check-prefixes=CHECK,RV32
+# RUN: llvm-snippy %s -mtriple=riscv64 |& FileCheck %s --check-prefixes=CHECK,RV64
+
+# COM: All nonzero GPRs except incoming RA/SP and the selected SP are waiting to
+# COM: be spilled. After copying incoming RA into x5, x1 must be available as scratch
+# COM: for the utility spills. Incoming SP in x2 must survive its copy into x6.
+
+options:
+  num-instrs: 1
+  external-stack: true
+  preserve-ra: true
+  redefine-ra: reg::X5
+  redefine-sp: reg::X6
+  last-instr: RET
+  dump-mi: true
+  verify-mi: true
+  spilled-regs-list: [X3, X4, X5, X7, X8, X9, X10, X11, X12, X13, X14, X15,
+                      X16, X17, X18, X19, X20, X21, X22, X23, X24, X25, X26,
+                      X27, X28, X29, X30, X31]
+
+sections:
+  - name: code
+    VMA: 0x1000
+    SIZE: 0x60000
+    LMA: 0x1000
+    ACCESS: rx
+  - name: data
+    VMA: 0x80000
+    SIZE: 0x7f000
+    LMA: 0x80000
+    ACCESS: rw
+  - name: utility
+    VMA: 0x100000
+    SIZE: 0x1000
+    LMA: 0x100000
+    ACCESS: rw
+
+call-graph:
+  entry-point: SnippyFunction
+  function-list:
+    - name: SnippyFunction
+      callees: [external_func]
+    - name: external_func
+      external: true
+
+histogram:
+  - [ADD, 1.0]
+  - [JAL, 0.2]
+
+# CHECK: Machine Instruction dump for <SnippyFunction> start
+# CHECK-NEXT: Generated MI_0: $x5 = ADD $x1, $x0
+# CHECK-NEXT: Generated MI_1: $x1 = LUI 256
+# RV32-NEXT: SW $x3, $x1, 0
+# RV64-NEXT: SD $x3, $x1, 0
+# CHECK-NEXT: $x1 = LUI 256
+# RV32-NEXT: $x1 = ADDI $x1, 8
+# RV64-NEXT: $x1 = ADDI $x1, 16
+# RV32-NEXT: SW $x4, $x1, 0
+# RV64-NEXT: SD $x4, $x1, 0
+# CHECK-NEXT: $x6 = ADD $x2, $x0

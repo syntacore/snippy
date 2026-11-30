@@ -1117,6 +1117,11 @@ public:
     SNIPPY_UNIMPLEMENTED();
   }
 
+  void swapRegs(InstructionGenerationContext &IGC, MCRegister First,
+                MCRegister Second) const override {
+    SNIPPY_UNIMPLEMENTED();
+  }
+
   MachineInstr *loadSymbolAddress(InstructionGenerationContext &IGC,
                                   unsigned DestReg,
                                   const GlobalValue *Target) const override {

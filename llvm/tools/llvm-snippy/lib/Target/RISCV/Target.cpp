@@ -4504,6 +4504,24 @@ public:
         .addReg(RISCV::X0);
   }
 
+  void swapRegs(InstructionGenerationContext &IGC, MCRegister First,
+                MCRegister Second) const override {
+    assert(First != Second && RISCV::GPRNoX0RegClass.contains(First) &&
+           RISCV::GPRNoX0RegClass.contains(Second) &&
+           "Expected two distinct nonzero GPRs");
+    auto &State = IGC.ProgCtx.getLLVMState();
+    const auto &InstrInfo = State.getInstrInfo();
+    auto EmitXor = [&](MCRegister Dst, MCRegister Src) {
+      getSupportInstBuilder(*this, IGC.MBB, IGC.Ins, State.getCtx(),
+                            InstrInfo.get(RISCV::XOR), Dst)
+          .addReg(Dst)
+          .addReg(Src);
+    };
+    EmitXor(First, Second);
+    EmitXor(Second, First);
+    EmitXor(First, Second);
+  }
+
   void loadRegFromAddrInReg(
       InstructionGenerationContext &IGC, MCRegister AddrReg, MCRegister Reg,
       SnippyMetadata MetadataMark = SnippyMetadata::Support) const override {

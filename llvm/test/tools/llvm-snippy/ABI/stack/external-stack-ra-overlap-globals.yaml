@@ -1,0 +1,61 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -mtriple=riscv32 -redefine-sp=reg::X3 |& FileCheck %s
+# RUN: llvm-snippy %s -mtriple=riscv64 -redefine-sp=reg::X4 |& FileCheck %s
+
+# Global-state spills must not use incoming RA/SP as scratch registers.
+# CHECK-LABEL: Machine Instruction dump for <SnippyFunction> start
+# CHECK-NOT: $x1 =
+# CHECK-NOT: $x2 =
+# CHECK: $[[SP:x[34]]] = ADD $x2, $x0
+# CHECK-NEXT: $x2 = ADD $x1, $x0
+
+# Recover RA before restoring SP and then the original global registers.
+# The return target must survive scratch allocation for both memory reloads.
+# CHECK: $x2 = {{L[WD]}} $[[SP]], 0
+# CHECK-NEXT: $[[SP]] = ADDI $[[SP]], 16
+# CHECK-NEXT: $x1 = ADD $x2, $x0
+# CHECK-NEXT: $x2 = ADD $[[SP]], $x0
+# CHECK-NOT: $x1 =
+# CHECK: $x3 = {{L[WD]}}
+# CHECK-NOT: $x1 =
+# CHECK: $x4 = {{L[WD]}}
+# CHECK-NOT: $x1 =
+# CHECK: PseudoJALRRet $x1,
+
+options:
+  num-instrs: 20
+  external-stack: true
+  preserve-ra: true
+  redefine-ra: reg::X2
+  last-instr: RET
+  dump-mi: true
+  verify-mi: true
+
+sections:
+  - name: code
+    VMA: 0x1000
+    SIZE: 0x60000
+    LMA: 0x1000
+    ACCESS: rx
+  - name: data
+    VMA: 0x80000
+    SIZE: 0x7f000
+    LMA: 0x80000
+    ACCESS: rw
+  - name: utility
+    VMA: 0x100000
+    SIZE: 0x1000
+    LMA: 0x100000
+    ACCESS: rw
+
+call-graph:
+  entry-point: SnippyFunction
+  function-list:
+    - name: SnippyFunction
+      callees: [external_func]
+    - name: external_func
+      external: true
+
+histogram:
+  - [ADD, 1.0]
+  - [JAL, 0.2]

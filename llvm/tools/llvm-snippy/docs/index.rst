@@ -4315,6 +4315,14 @@ this option in pair with ``--redefine-sp``. The configuration error may occur if
 This flag enables return address value to be preserved in order to safely exit root function back to
 caller code. This is done by spilling it to stack, as is done in the ``--honor-target-abi`` mode.
 
+When the snippet uses an external stack, its prologue initializes the address and stack pointer registers (``x1`` and ``x2`` on RISC-V) selected by ``--redefine-ra`` and ``--redefine-sp``. The selected registers may differ from the ABI registers or exchange their roles.
+
+If Snippy selects the ABI stack pointer register to hold return addresses, the
+snippet's epilogue restores the caller's stack pointer and moves the saved return
+address into the ABI return address register. The snippet then returns to its
+caller using that register. Calls and returns within the snippet use the register
+selected by ``--redefine-ra``.
+
 .. _`_static_stack`:
 
 Static Stack

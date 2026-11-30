@@ -711,6 +711,11 @@ public:
     reportUnimplementedError();
   }
 
+  void swapRegs(InstructionGenerationContext &IGC, MCRegister First,
+                MCRegister Second) const override {
+    reportUnimplementedError();
+  }
+
   MachineInstr *loadSymbolAddress(InstructionGenerationContext &IGC,
                                   unsigned DestReg,
                                   const GlobalValue *Target) const override {
