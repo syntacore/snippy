@@ -3,7 +3,7 @@
   sources,
   self, # This is the scope fixpoint.
   ...
-}@args:
+}:
 
 let
   inherit (self) callPackage;

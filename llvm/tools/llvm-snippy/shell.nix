@@ -1,10 +1,5 @@
 # The dev shell definitions for nix-shell or nix develop -f shell.nix
 
-let
-  sources = import ./nix/pins;
-  lib = import (sources.nixpkgs + "/lib");
-in
-
 {
   stdenvAttrPath ? "stdenv",
 }:
