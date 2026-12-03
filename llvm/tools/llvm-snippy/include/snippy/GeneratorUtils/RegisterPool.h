@@ -40,6 +40,7 @@
 
 #include <array>
 #include <map>
+#include <string>
 #include <utility>
 
 namespace llvm {
@@ -443,6 +444,17 @@ public:
   getAllAvailableRegisters(const MCRegisterClass &RegClass,
                            const MachineBasicBlock &MBB,
                            AccessMaskBit AccessMask = AccessMaskBit::RW) const;
+
+  // Helps to create an error message when isReserved(Reg, Access) == true.
+  std::string
+  describeReservedAccess(MCRegister Reg, AccessMaskBit Access,
+                         const MachineBasicBlock *MBB = nullptr) const;
+
+  template <typename Container>
+  void dropReservedRegisters(Container &Regs, AccessMaskBit AccessMask) const {
+    llvm::erase_if(Regs,
+                   [&](MCRegister Reg) { return isReserved(Reg, AccessMask); });
+  }
 
   void print(raw_ostream &OS) const {
     OS << "RegPoolWrapper's pools:\n";

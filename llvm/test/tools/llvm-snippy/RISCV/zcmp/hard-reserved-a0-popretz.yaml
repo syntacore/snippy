@@ -1,0 +1,32 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: A write reservation on a0 prevents cm.popretz from replacing the return.
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +zcmp
+  num-instrs: 32
+  honor-target-abi: on
+  redefine-sp: SP
+  function-number: 2
+  dump-mf: on
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+register-reservation:
+  - X10: [W]
+
+histogram:
+  - [CM_POPRETZ, 10000.0]
+  - [JAL, 1.0]
+  - [ADD, 1.0]
+
+# CHECK-NOT: CM_POPRETZ {{[0-9]+}},
+# CHECK: warning: {{.*}}CM_POPRETZ will not be generated:
+# CHECK-SAME: the instruction writes to reserved register X10 (a0).
+# CHECK-NOT: CM_POPRETZ {{[0-9]+}},
+# CHECK: PseudoJALRRet $x1
+# CHECK-NOT: CM_POPRETZ {{[0-9]+}},

@@ -18,6 +18,8 @@
 #include "RISCVGenerated.h"
 #include "RVVUnitConfig.h"
 
+#include <optional>
+
 namespace llvm {
 namespace snippy {
 
@@ -179,6 +181,18 @@ inline OpcodeFilterType createOpcodeFilter(const RVVPrimaryConfig &PrimaryCfg,
       return false;
     return isLegalRVVInstr(Opcode, PrimaryCfg, VLEN, &ST);
   };
+}
+
+inline std::optional<uint64_t>
+shrinkZcmpRListToAvailable(uint64_t RList,
+                           function_ref<bool(MCRegister)> IsReserved) {
+  if (IsReserved(RISCV::X1))
+    return std::nullopt;
+  assert(RList >= RISCVZC::RA && RList <= RISCVZC::RA_S0_S11);
+  for (; RList >= RISCVZC::RA; --RList)
+    if (none_of(getSpilledRegsFromRList(RList), IsReserved))
+      return RList;
+  return std::nullopt;
 }
 
 } // namespace snippy

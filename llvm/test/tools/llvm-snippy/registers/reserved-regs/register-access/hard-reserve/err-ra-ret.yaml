@@ -1,0 +1,21 @@
+# REQUIRES: riscv-snippy-model-None
+
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  num-instrs: 10
+  last-instr: RET
+
+include:
+  - ../../Inputs/sections.yaml
+
+histogram:
+    - [ADD, 1.0]
+
+register-reservation:
+  - X1: [R]
+
+# CHECK: error: Cannot generate return as the last instruction:
+# CHECK-SAME: incoming ABI return address register X1 is reserved
+# CHECK-SAME: for support reads.

@@ -49,6 +49,7 @@
 
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/Sequence.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SmallVectorExtras.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -1892,28 +1893,44 @@ public:
 
   void generateVRegsInitWithSplats(InstructionGenerationContext &IGC,
                                    const RISCVRegisterState &Regs) const {
-    auto &MBB = IGC.MBB;
-    auto &ProgCtx = IGC.ProgCtx;
-    auto &State = ProgCtx.getLLVMState();
-    const auto &InstrInfo = State.getInstrInfo();
-    [[maybe_unused]] const auto &ST = IGC.getSubtarget<RISCVSubtarget>();
-    auto &RP = IGC.getRegPool();
+    assert(IGC.getSubtarget<RISCVSubtarget>().hasStdExtV());
 
-    assert(ST.hasStdExtV());
-    const auto &NewRVVMode = getSEWXlenVLMaxSupportRVVMode(IGC, MBB);
-    generateRVVModeUpdate(
-        IGC, InstrInfo, NewRVVMode,
-        getMetadataMark(State.getCtx(), SnippyMetadata::Support));
+    auto &MBB = IGC.MBB;
+    auto &RP = IGC.getRegPool();
+    auto &State = IGC.ProgCtx.getLLVMState();
+    auto &Ctx = State.getCtx();
+    const auto &InstrInfo = State.getInstrInfo();
+
+    const auto InitMode = getSEWXlenVLMaxSupportRVVMode(IGC, MBB);
+    generateRVVModeUpdate(IGC, InstrInfo, InitMode,
+                          getMetadataMark(Ctx, SnippyMetadata::Support));
+
+    auto GetSplatSource = [&](unsigned RegIdx) -> MCRegister {
+      constexpr auto Access = AccessMaskBit::SupportR;
+      assert(RegIdx < Regs.XRegs.size());
+      auto XReg = regIndexToMCReg(IGC, RegIdx, RegStorageType::XReg);
+
+      if (!RP.isReserved(XReg, MBB, Access))
+        return XReg;
+      // We don't really care value from which XReg will get into VReg.
+      const auto &RegInfo = State.getRegInfo();
+      return RP.getAvailableRegister("RVV splat source", RegInfo,
+                                     RegInfo.getRegClass(RISCV::GPRRegClassID),
+                                     MBB, Access);
+    };
 
     auto InsertPos = MBB.getFirstTerminator();
-    for (unsigned RegNo = 0; RegNo < Regs.XRegs.size(); ++RegNo) {
-      auto XReg = regIndexToMCReg(IGC, RegNo, RegStorageType::XReg);
-      auto VReg = regIndexToMCReg(IGC, RegNo, RegStorageType::VReg);
-      if (!RP.isReserved(VReg, MBB))
-        getSupportInstBuilder(*this, MBB, InsertPos,
-                              MBB.getParent()->getFunction().getContext(),
-                              InstrInfo.get(RISCV::VMV_V_X), VReg)
-            .addReg(XReg);
+
+    auto VRegsAmt = Regs.VRegs.size();
+    for (auto RegIdx : seq(VRegsAmt)) {
+      auto VReg = regIndexToMCReg(IGC, RegIdx, RegStorageType::VReg);
+      if (RP.isReserved(VReg, MBB))
+        continue;
+
+      auto XReg = GetSplatSource(RegIdx);
+      getSupportInstBuilder(*this, MBB, InsertPos, Ctx,
+                            InstrInfo.get(RISCV::VMV_V_X), VReg)
+          .addReg(XReg);
     }
   }
 
@@ -2478,7 +2495,7 @@ public:
     constexpr auto MinNumOfBranchGPRC = 2;
     auto *MBB = Instr.getParent();
     assert(MBB);
-    auto RP = ProgCtx.getRegisterPool();
+    const auto &RP = ProgCtx.getRegisterPoolView();
     auto NAvailableRegs =
         RP.getNumAvailable(RI.getRegClass(RISCV::GPRCRegClassID), *MBB);
     if (CompressionMode == LoopControlLogicCompressionMode::On &&
@@ -3156,9 +3173,6 @@ public:
   getRegListForMemCpyForSMC(InstructionGenerationContext &IGC) const override {
     auto &ProgCtx = IGC.ProgCtx;
     auto RA = ProgCtx.getReturnAddress();
-    if (ProgCtx.followTargetABI())
-      return {RISCV::X10, RISCV::X11, RISCV::X12, RISCV::X13};
-
     const auto &State = ProgCtx.getLLVMState();
     const auto &RegInfo = State.getRegInfo();
     const auto &RegClass = RegInfo.getRegClass(RISCV::GPRNoX0RegClassID);
@@ -3168,6 +3182,27 @@ public:
     };
 
     auto RP = IGC.pushRegPool();
+    if (ProgCtx.followTargetABI()) {
+      std::vector<unsigned> Regs = {RISCV::X10, RISCV::X11, RISCV::X12,
+                                    RISCV::X13};
+      auto CallerSaved = getCallerSavedRegs(
+          *IGC.MBB.getParent(), {regTypeToString(RegType::X).str()});
+      for (auto &Reg : Regs) {
+        if (!Filter(Reg) &&
+            !RP->isReserved(Reg, IGC.MBB, AccessMaskBit::SupportRW)) {
+          continue;
+        }
+        Reg = RP->getAvailableRegister(
+            "MemCpy call regs", RegInfo, RegClass, IGC.MBB,
+            [&](auto Candidate) {
+              return Filter(Candidate) ||
+                     !llvm::is_contained(CallerSaved, Candidate) ||
+                     llvm::is_contained(Regs, Candidate);
+            },
+            AccessMaskBit::SupportRW);
+      }
+      return Regs;
+    }
     auto Regs = RP->getNAvailableRegisters("MemCpy call regs", RegInfo,
                                            RegClass, Filter, 4);
     assert(Regs.size() == 4);
@@ -4733,7 +4768,13 @@ public:
 
     const auto &ProgCtx = IGC.ProgCtx;
     const auto &Cfg = IGC.getCommonCfg();
+    auto &RP = IGC.getRegPool();
+    auto Access = (Opcode == RISCV::CM_PUSH) ? AccessMaskBit::PrimaryR
+                                             : AccessMaskBit::PrimaryW;
 
+    assert(Preselected.size() <= InstrDesc.getNumOperands() &&
+           "Too many preselected Zcmp operands");
+    const auto Operands = InstrDesc.operands();
     for (auto [OpIdx, PreselectedOp] : enumerate(Preselected)) {
       // might have some operands already preselected
       StridedImmediate StridedImm;
@@ -4744,6 +4785,21 @@ public:
           generateTargetOperand(InstrDesc, OpIdx, StridedImm, ProgCtx, Cfg);
       assert(MO.isImm() && "In ZcmpPushPop all operands must be immediates");
       auto ImmVal = MO.getImm();
+
+      if (Operands[OpIdx].OperandType == RISCVOp::OPERAND_RLIST) {
+        auto RList = shrinkZcmpRListToAvailable(ImmVal, [&](MCRegister Reg) {
+          return RP.isReserved(Reg, IGC.MBB, Access);
+        });
+        if (!RList) {
+          auto &State = ProgCtx.getLLVMState();
+          auto Name = State.getInstrInfo().getName(Opcode);
+          snippy::fatal(
+              State.getCtx(), "Cannot generate " + Twine(Name),
+              "the register list requires ra, but " +
+                  RP.describeReservedAccess(RISCV::X1, Access, &IGC.MBB) + ".");
+        }
+        ImmVal = *RList;
+      }
       PreselectedOp = StridedImmediate(ImmVal);
     }
   }

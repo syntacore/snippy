@@ -3,7 +3,7 @@
 # RUN: llvm-snippy %s |& FileCheck %s
 
 include:
-  - Inputs/sections.yaml
+  - ../../Inputs/sections.yaml
 
 options:
   mtriple: riscv64
@@ -15,6 +15,7 @@ options:
   external-stack: true
   honor-target-abi: on
 
+
 histogram:
     - [SLL, 1.0]
     - [REM, 1.0]
@@ -25,9 +26,7 @@ register-reservation:
   # reserve SP for primary access so it can be used only for stack manipulation
   - X2: [SRW]
   - X10: [RW]
-# This RegEx checks that x2 is not used as a source register
-# It matches occurences of x2 as either a first of 2 register operands or rs2
-# (both are not possible in SP use)
-# CHECK-NOT: $x2{{(, \$)|($)}}
+# x2 is allowed in stack code, but not as a source in register-register ops.
+# CHECK-NOT: $x2{{(, \$|$)}}
 # X10 reserved for all uses and no operations can use it
 # CHECK-NOT: $x10

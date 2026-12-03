@@ -2493,6 +2493,12 @@ here are:
 - **SW** -- Soft-reserves register for write, cannot be written by primary instruction but can be modified by ancillary)
 - **SRW** == **SR & SW**-- Soft-reserves register for reads and writes, that is, no primary instructions can access it
 
+Registers reserved for reads or writes (**R**, **W** or **RW**) are never saved
+or restored within the snippet prologues. A callee-saved register
+reserved for reads is then also reserved for writes in this mode.
+Global-state registers that cannot be saved for external calls are also reserved
+for writes, so their entry values remain available to the callees.
+
 You can also leave access bits sequence empty which means register is not
 reserved at all (default):
 
@@ -4319,9 +4325,10 @@ When the snippet uses an external stack, its prologue initializes the address an
 
 If Snippy selects the ABI stack pointer register to hold return addresses, the
 snippet's epilogue restores the caller's stack pointer and moves the saved return
-address into the ABI return address register. The snippet then returns to its
-caller using that register. Calls and returns within the snippet use the register
-selected by ``--redefine-ra``.
+address into the ABI return address register. A hard write reservation leaves
+that register unchanged. The snippet then returns to its caller using that
+register. Calls and returns within the snippet use the register selected by
+``--redefine-ra``.
 
 .. _`_static_stack`:
 

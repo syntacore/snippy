@@ -1603,6 +1603,13 @@ static void finalizeFunction(MachineFunction &MF,
   auto RA = OverrideRA ? *OverrideRA : ProgCtx.getReturnAddress();
   // Secondary functions always return.
   if (!CGS || !CGS->isRootFunction(MF)) {
+    const auto &RP = ProgCtx.getRegisterPoolView();
+    if (RP.isReserved(RA, AccessMaskBit::SupportR)) {
+      snippy::fatal(State.getCtx(), "Cannot generate function return",
+                    "return address " +
+                        RP.describeReservedAccess(RA, AccessMaskBit::SupportR) +
+                        ". Use --redefine-ra to choose another register.");
+    }
     SnippyTgt.generateReturn(InstrGenCtx, RA);
     return;
   }

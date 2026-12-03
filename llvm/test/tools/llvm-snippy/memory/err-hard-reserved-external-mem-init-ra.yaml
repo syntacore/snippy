@@ -1,0 +1,23 @@
+# REQUIRES: riscv-snippy-model-None
+
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  num-instrs: 4
+  init-regs-in-elf: on
+  init-memory: runtime
+  external-mem-init-routine: on
+  redefine-ra: RA
+
+include:
+  - ../RISCV/Inputs/sections.yaml
+
+register-reservation:
+  - X1: [R]
+
+histogram:
+  - [ADDI, 1.0]
+
+# CHECK: error: Cannot generate memory initializer return:
+# CHECK-SAME: return address register X1 is reserved for support reads.

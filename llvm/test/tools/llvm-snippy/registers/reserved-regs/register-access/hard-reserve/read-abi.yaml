@@ -1,0 +1,24 @@
+# REQUIRES: riscv-snippy-model-None
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+# COM: A callee-saved register reserved for reads cannot be saved, so it is
+# COM: not written either.
+
+options:
+  mtriple: riscv64
+  num-instrs: 1000
+  dump-mf: on
+  honor-target-abi: on
+
+include:
+  - ../../../../ABI/calls/Inputs/sections-with-stack.yaml
+
+histogram:
+    - [ADD, 1.0]
+    - [ADDI, 1.0]
+
+register-reservation:
+  - X18: [R]
+
+# CHECK-NOT: $x18

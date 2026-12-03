@@ -1,0 +1,49 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: This test checks that zcmp instructions account for reserved registers
+# COM: and never select immediate values such that the reserved registers are
+# COM: affected.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 \
+# RUN: |& FileCheck %s
+
+# RUN: llvm-snippy %s -mtriple=riscv64 \
+# RUN: |& FileCheck %s
+
+options:
+  mattr: +zcmp
+  num-instrs: 100
+  dump-mf: on
+
+include:
+  - ../Inputs/sections.yaml
+
+register-reservation:
+  - X18: [R]
+  - X9: [W]
+
+histogram:
+  - [CM_PUSH, 1.0]
+  - [CM_POP, 1.0]
+
+# Request rlist = 15 ({ra, s0-s11}) and spimm = 0 (base stack adjustment only).
+imm-hist:
+  opcodes:
+    - CM_PUSH:
+        - [15, 1.0]
+        - [0, 1.0]
+    - CM_POP:
+        - [15, 1.0]
+        - [0, 1.0]
+
+# CM_PUSH shrinks rlist to 6 ({ra, s0-s1}) to avoid reading s2 (x18).
+# CM_POP shrinks rlist to 5 ({ra, s0}) to avoid writing s1 (x9).
+
+# CHECK-NOT: CM_PUSH {{[^6]}}
+# CHECK-NOT: CM_POP {{[^5]}}
+
+# CHECK: CM_PUSH 6, 0
+# CHECK: CM_POP 5, 0
+
+# CHECK-NOT: CM_PUSH {{[^6]}}
+# CHECK-NOT: CM_POP {{[^5]}}

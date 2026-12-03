@@ -75,7 +75,7 @@ GeneratorContext::GeneratorContext(SnippyProgramContext &ProgCtx,
   auto &Dummy = State.createFunction(DummyModule, "__dummy", "",
                                      Function::LinkageTypes::InternalLinkage);
   ProgContext->createTargetContext(Settings, State.getSubtargetImpl(Dummy),
-                                   ProgCtx.getRegisterPool());
+                                   ProgCtx.getRegisterPoolView());
   Dummy.eraseFromParent();
 }
 
