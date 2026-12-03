@@ -541,16 +541,13 @@ deriveRegisterAccessesFromReservedList(const SnippyTarget &Tgt,
   return Res;
 }
 
-// We want to spill certain global register (e.g. Thread Pointer and Global
-// Pointer) to memory instead of stack as we want to spill and reload them
-// several times throughout the program and we won't be able to do that if we
-// spill them to stack.
-static std::vector<MCRegister> getRegsToSpillToMem(const SnippyTarget &Tgt,
-                                                   const Config &Cfg) {
-  if (!Cfg.PassCfg.hasExternalCallees() ||
-      !Cfg.ProgramCfg.hasSectionToSpillGlobalRegs())
-    return {};
-  return Tgt.getGlobalStateRegs();
+static void appendSpillOrReserveWrites(RegPoolWrapper &RP, MCRegister Reg,
+                                       std::vector<MCRegister> &Spills) {
+  // If we cannot save and restore the register, block writes to keep its value.
+  if (RP.isReserved(Reg, AccessMaskBit::SupportRW))
+    RP.addReserved(Reg, AccessMaskBit::W);
+  else
+    Spills.push_back(Reg);
 }
 
 static std::vector<MCRegister>
@@ -661,14 +658,17 @@ static SmallVector<MCRegister> getImplicitDefRegs(const OpcodeHistogram &H,
 }
 
 static MCRegister chooseRA(const RegPoolWrapper &RP, const SnippyTarget &Tgt,
+                           const MCRegisterInfo &RI, LLVMContext &Ctx,
                            const Config &Cfg, const RegChoice &RAChoice,
-                           std::optional<MCRegister> SP, bool FollowTargetABI,
-                           ArrayRef<MCRegister> SpilledToStack) {
+                           std::optional<MCRegister> FixedSP,
+                           ArrayRef<MCRegister> SpilledToStack,
+                           bool HasSupportCalls) {
+  auto ABIRA = Tgt.getReturnAddress();
+  bool FollowTargetABI = Cfg.ProgramCfg.FollowTargetABI;
   SmallVector<unsigned, 3> CallOpcodes;
   llvm::copy_if(Cfg.Histogram.uniqueOpcodes(), std::back_inserter(CallOpcodes),
                 [&](auto &&Opcode) { return Tgt.isCall(Opcode); });
-  auto RA = Tgt.getReturnAddress();
-  bool CanUseABI = true;
+  bool CanUseABI = RAChoice.get() != RegChoice::Opt::AnyNotABI;
   auto RARegs = Tgt.getRegsSuitableForRA(/* CallOpcode */ std::nullopt);
   auto Exclude = getImplicitDefRegs(Cfg.Histogram, Tgt);
 
@@ -683,42 +683,127 @@ static MCRegister chooseRA(const RegPoolWrapper &RP, const SnippyTarget &Tgt,
            (llvm::count(SpilledToStack, Reg) || Reg == Tgt.getStackPointer());
   };
   auto Filter = [&](auto Reg) {
-    return is_contained(Exclude, Reg) || (!CanUseABI && Reg == RA) ||
-           NotAvailableForSomeCalls(Reg) || (SP && (*SP == Reg)) ||
+    return is_contained(Exclude, Reg) || (!CanUseABI && Reg == ABIRA) ||
+           NotAvailableForSomeCalls(Reg) || (FixedSP && *FixedSP == Reg) ||
            IsCalleeSavedInABIMode(Reg);
   };
 
-  switch (RAChoice.get()) {
-  case RegChoice::Opt::ABI:
-    return RA;
-  case RegChoice::Opt::AnyNotABI:
-    CanUseABI = false;
-    LLVM_FALLTHROUGH;
-  case RegChoice::Opt::Any:
-    if (CanUseABI && FollowTargetABI)
-      return RA;
-    return RP.getAvailableRegister("return address", Filter, RARegs);
-  case RegChoice::Opt::Reg: {
-    auto [RegStr, Reg] = RAChoice.getSpecific();
-    if (!is_contained(RARegs, Reg) || Filter(Reg))
+  auto SelectRA = [&]() -> MCRegister {
+    switch (RAChoice.get()) {
+    case RegChoice::Opt::ABI:
+      return ABIRA;
+    case RegChoice::Opt::Any:
+      if (FollowTargetABI)
+        return ABIRA;
+      LLVM_FALLTHROUGH;
+    case RegChoice::Opt::AnyNotABI:
+      return RP.getAvailableRegister("return address", Filter, RARegs);
+    case RegChoice::Opt::Reg: {
+      auto [RegStr, Reg] = RAChoice.getSpecific();
+      if (RP.isReserved(Reg, AccessMaskBit::SupportRW)) {
+        snippy::fatal("Cannot use --redefine-ra=reg::" + Twine(RegStr),
+                      RP.describeReservedAccess(Reg, AccessMaskBit::SupportRW) +
+                          ".");
+      }
+      if (!is_contained(RARegs, Reg) || Filter(Reg)) {
+        snippy::fatal(
+            formatv("Register {0} specified in --redefine-ra is not suitable "
+                    "for return address redefinition",
+                    RegStr));
+      }
+      return Reg;
+    }
+    }
+    llvm_unreachable("Unhandled choice");
+  };
+
+  auto RealRA = SelectRA();
+  bool HasCalls = Cfg.hasCallInstrs(Tgt);
+
+  if (HasCalls && FollowTargetABI && Cfg.PassCfg.hasExternalCallees()) {
+    if (RP.isReserved(ABIRA)) {
+      snippy::fatal(Ctx, "Incompatible options",
+                    "--honor-target-abi requires the ABI return address for "
+                    "external calls, but " +
+                        RP.describeReservedAccess(ABIRA, AccessMaskBit::RW) +
+                        ".");
+    }
+    if (RealRA != ABIRA) {
       snippy::fatal(
-          formatv("Register {0} specified in --redefine-ra is not suitable "
-                  "for return address redefinition",
-                  RegStr));
-    return Reg;
+          Ctx, "Incompatible options",
+          formatv("--honor-target-abi requires {0} as the return address "
+                  "register for external calls, not {1}.",
+                  RI.getName(ABIRA), RI.getName(RealRA)));
+    }
   }
+  if (HasCalls && RP.isReserved(RealRA)) {
+    snippy::fatal(Ctx, "Cannot generate requested call instructions",
+                  "return address " +
+                      RP.describeReservedAccess(RealRA, AccessMaskBit::RW) +
+                      ". Use --redefine-ra to choose another register.");
   }
-  llvm_unreachable("Unhandled choice");
+  if (HasSupportCalls && RP.isReserved(RealRA, AccessMaskBit::SupportRW)) {
+    snippy::fatal(
+        Ctx, "Cannot generate support calls",
+        "return address " +
+            RP.describeReservedAccess(RealRA, AccessMaskBit::SupportRW) + ".");
+  }
+  return RealRA;
 }
 
-static std::pair<MCRegister, MCRegister> configureSPandRA(
-    const RegPoolWrapper &RP, const SnippyTarget &Tgt, const MCRegisterInfo &RI,
-    std::vector<MCRegister> &SpilledToStack, LLVMContext &Ctx, Config &Cfg,
-    const ProgramOptions &Opts, bool HasSPRelativeInstrs) {
-  auto SP = Tgt.getStackPointer();
-  auto RA = Tgt.getReturnAddress();
+static MCRegister chooseSP(const RegPoolWrapper &RP, const SnippyTarget &Tgt,
+                           const Config &Cfg, const ProgramOptions &Opts,
+                           const RegChoice &SPChoice, MCRegister RealRA,
+                           ArrayRef<MCRegister> SpilledToStack,
+                           bool HasSPRelativeInstrs, bool UseDefaultABISP) {
+  auto ABISP = Tgt.getStackPointer();
   bool FollowTargetABI = Cfg.ProgramCfg.FollowTargetABI;
   bool StaticStack = Cfg.ProgramCfg.StaticStack;
+  bool DisallowABISP = !StaticStack && HasSPRelativeInstrs;
+  auto Choice = SPChoice.get();
+  if (DisallowABISP && Opts.RedefineSP.isSpecified() &&
+      (Choice == RegChoice::Opt::ABI || Choice == RegChoice::Opt::Any)) {
+    generateSPRelativeInstrsError(Opts.RedefineSP.value());
+  }
+  if (Choice == RegChoice::Opt::ABI || UseDefaultABISP)
+    return ABISP;
+
+  bool CanUseABISP = StaticStack || (Choice != RegChoice::Opt::AnyNotABI &&
+                                     !HasSPRelativeInstrs);
+  const auto &SPRegs = Tgt.getRegsSuitableForSP();
+  auto Exclude = getImplicitDefRegs(Cfg.Histogram, Tgt);
+  auto Filter = [&](MCRegister Reg) {
+    return is_contained(Exclude, Reg) || Reg == RealRA ||
+           // ABI SP may already be reserved for the external stack.
+           (Reg != ABISP && RP.isReserved(Reg, AccessMaskBit::SupportRW)) ||
+           (!CanUseABISP && Reg == ABISP) ||
+           (!FollowTargetABI && is_contained(SpilledToStack, Reg));
+  };
+
+  if (Choice == RegChoice::Opt::Reg) {
+    auto [RegStr, Reg] = SPChoice.getSpecific();
+    if (DisallowABISP && Reg == ABISP)
+      generateSPRelativeInstrsError(Opts.RedefineSP.value());
+    if (!is_contained(SPRegs, Reg) || Filter(Reg)) {
+      snippy::fatal(
+          formatv("Register {0} specified in --redefine-sp is not suitable "
+                  "for stack pointer redefinition",
+                  RegStr));
+    }
+    return Reg;
+  }
+  return RP.getAvailableRegister("stack pointer", Filter, SPRegs);
+}
+
+static std::pair<MCRegister, MCRegister>
+configureSPandRA(RegPoolWrapper &RP, const SnippyTarget &Tgt,
+                 const MCRegisterInfo &RI,
+                 std::vector<MCRegister> &SpilledToStack, LLVMContext &Ctx,
+                 Config &Cfg, const ProgramOptions &Opts,
+                 bool HasSPRelativeInstrs, bool HasSupportCalls) {
+  auto ABISP = Tgt.getStackPointer();
+  auto ABIRA = Tgt.getReturnAddress();
+  bool FollowTargetABI = Cfg.ProgramCfg.FollowTargetABI;
   std::string RedefineSP = Opts.RedefineSP;
   std::string RedefineRA = Opts.RedefineRA;
   auto SPChoice = RegChoice("SP", RedefineSP, "--redefine-sp", Tgt, RI);
@@ -731,91 +816,53 @@ static std::pair<MCRegister, MCRegister> configureSPandRA(
                   RAChoice.get() == RegChoice::Opt::Reg &&
                   SPChoice.getSpecificReg() == RAChoice.getSpecificReg();
   bool BothRA = SPChoice.get() == RegChoice::Opt::Reg &&
-                SPChoice.getSpecificReg() == RA &&
+                SPChoice.getSpecificReg() == ABIRA &&
                 RAChoice.get() == RegChoice::Opt::ABI;
   bool BothSP = RAChoice.get() == RegChoice::Opt::Reg &&
-                RAChoice.getSpecificReg() == SP &&
+                RAChoice.getSpecificReg() == ABISP &&
                 SPChoice.get() == RegChoice::Opt::ABI;
 
-  if (BothSame || BothRA || BothSP)
+  if (BothSame || BothRA || BothSP) {
     snippy::fatal(
         "Cannot assign stack pointer and return address to same register");
+  }
 
-  if (!StaticStack && HasSPRelativeInstrs && Opts.RedefineSP.isSpecified() &&
-      !NotABIAndNotAny(SPChoice))
-    generateSPRelativeInstrsError(RedefineSP);
+  bool HasABIOverride = NotABIAndNotAny(SPChoice) || NotABIAndNotAny(RAChoice);
+  if (FollowTargetABI && HasABIOverride) {
+    snippy::warn(
+        WarningName::InconsistentOptions, Ctx,
+        "When using --honor-target-abi and --redefine-sp/ra=" +
+            Twine(RedefineSP) +
+            " options together, target ABI may not be preserved in case of "
+            "traps",
+        "use these options in combination only for valid code generation");
+  }
 
-  // Choose RA first.
-  auto RealRA = chooseRA(RP, Tgt, Cfg, RAChoice, SPChoice.getSpecificRegIfCan(),
-                         FollowTargetABI, SpilledToStack);
+  // Choose RA first, excluding the stack pointer if it is fixed.
+  auto FixedSP = (SPChoice.get() == RegChoice::Opt::ABI)
+                     ? std::optional(ABISP)
+                     : SPChoice.getSpecificRegIfCan();
+  auto RealRA = chooseRA(RP, Tgt, RI, Ctx, Cfg, RAChoice, FixedSP,
+                         SpilledToStack, HasSupportCalls);
   // Add redefined RA to spill list to be able to exit from snippy function
   // correctly as required by target abi. We still want to spill target return
   // address register as abi may require it to be preserved. This is also
   // guaranteed in case if preserve-ra is specified.
-  if (((FollowTargetABI && (RealRA != RA)) || Opts.PreserveRA.value()) &&
-      !llvm::count(SpilledToStack, RealRA))
-    SpilledToStack.push_back(RealRA);
-
-  if (FollowTargetABI) {
-    if (NotABIAndNotAny(SPChoice) || NotABIAndNotAny(RAChoice))
-      snippy::warn(
-          WarningName::InconsistentOptions, Ctx,
-          "When using --honor-target-abi and --redefine-sp/ra=" +
-              Twine(RedefineSP) +
-              " options together, target ABI may not be preserved in case of "
-              "traps",
-          "use these options in combination only for valid code generation");
-    else
-      return std::make_pair(SP, RA);
+  if (((FollowTargetABI && RealRA != ABIRA) || Opts.PreserveRA.value()) &&
+      !llvm::is_contained(SpilledToStack, RealRA)) {
+    appendSpillOrReserveWrites(RP, RealRA, SpilledToStack);
   }
 
-  if (SPChoice.get() == RegChoice::Opt::ABI)
-    return std::make_pair(SP, RealRA);
-
-  MCRegister RealSP = MCRegister::NoRegister;
-  bool CanUseSP = StaticStack || (SPChoice.get() != RegChoice::Opt::AnyNotABI &&
-                                  !HasSPRelativeInstrs);
-  const auto &SPRegs = Tgt.getRegsSuitableForSP();
-  auto Exclude = getImplicitDefRegs(Cfg.Histogram, Tgt);
-
-  auto FullFilter = [&](auto Reg) {
-    return is_contained(Exclude, Reg) || Reg == RealRA ||
-           (!CanUseSP && Reg == SP) ||
-           (!FollowTargetABI && llvm::any_of(SpilledToStack, [Reg](auto SpReg) {
-             return SpReg == Reg;
-           }));
-  };
-
-  switch (SPChoice.get()) {
-  case RegChoice::Opt::Reg: {
-    auto [RegStr, Reg] = SPChoice.getSpecific();
-
-    if (!StaticStack && Reg == SP && HasSPRelativeInstrs)
-      generateSPRelativeInstrsError(RedefineSP);
-
-    if (!is_contained(SPRegs, Reg) || FullFilter(Reg))
-      snippy::fatal(
-          formatv("Register {0} specified in --redefine-sp is not suitable "
-                  "for stack pointer redefinition",
-                  RegStr));
-
-    RealSP = Reg;
-    break;
-  }
-  case RegChoice::Opt::Any:
-  case RegChoice::Opt::AnyNotABI:
-    RealSP = RP.getAvailableRegister("stack pointer", FullFilter, SPRegs);
-    break;
-  default:
-    llvm_unreachable("unhandled case");
-  }
+  auto RealSP =
+      chooseSP(RP, Tgt, Cfg, Opts, SPChoice, RealRA, SpilledToStack,
+               HasSPRelativeInstrs, FollowTargetABI && !HasABIOverride);
 
   // We need to spill SP if it is not used as intended
   // and honor-target-abi is specified and also remove RealSP from SpilledRegs
   // list if it is in it
-  if (FollowTargetABI && (RealSP != SP)) {
+  if (FollowTargetABI && (RealSP != ABISP)) {
     llvm::erase(SpilledToStack, RealSP);
-    SpilledToStack.push_back(SP);
+    SpilledToStack.push_back(ABISP);
   }
 
   return std::make_pair(RealSP, RealRA);
@@ -1050,7 +1097,8 @@ static void normalizeProgramLevelOptions(Config &Cfg, LLVMState &State,
                                          RegPoolWrapper &RP,
                                          const OpcodeCache &OpCC,
                                          std::optional<unsigned long long> Seed,
-                                         const ProgramOptions &Opts) {
+                                         const ProgramOptions &Opts,
+                                         const MemInitOptions &MemInitOpts) {
   auto &ProgCfg = Cfg.ProgramCfg;
   ProgCfg.ABIName = Opts.ABI;
   ProgCfg.FollowTargetABI = Opts.FollowTargetABI;
@@ -1108,31 +1156,39 @@ static void normalizeProgramLevelOptions(Config &Cfg, LLVMState &State,
     }
   }
   auto RegsSpilledToStack = parseSpilledRegistersOption(RP, Tgt, RI, Ctx, Opts);
-  auto RegsSpilledToMem = getRegsToSpillToMem(Tgt, Cfg);
+  std::vector<MCRegister> RegsSpilledToMem;
+  // Global state needs a fixed save location for reloads around external calls.
+  if (Cfg.PassCfg.hasExternalCallees() && ProgCfg.hasSectionToSpillGlobalRegs())
+    for (auto Reg : Tgt.getGlobalStateRegs())
+      appendSpillOrReserveWrites(RP, Reg, RegsSpilledToMem);
   bool HasSPRelativeInstrs = Cfg.Histogram.hasSPRelativeInstrs(Tgt);
   if (ProgCfg.FollowTargetABI) {
-    if (HasSPRelativeInstrs && !Opts.RedefineSP.isSpecified())
+    if (HasSPRelativeInstrs && !Opts.RedefineSP.isSpecified()) {
       snippy::fatal(
           "Incompatible options",
           "When --honor-target-abi is enabled, generation of "
           "SP-relative instructions is not supported. You can provide "
           "`redefine-sp` option to make a generation process possible");
-
-    if (!RegsSpilledToStack.empty())
+    }
+    if (!RegsSpilledToStack.empty()) {
       snippy::warn(WarningName::InconsistentOptions, Ctx,
                    "--spilled-regs-list is ignored",
                    "--honor-target-abi is enabled.");
+    }
     RegsSpilledToStack.clear();
-    auto ABIPreserved = Tgt.getCalleeSavedRegs(State.getSubtargetInfo());
-    // Global Regs will be spilled separately as we need to spill them to
-    // Memory, not stack.
-    llvm::copy_if(
-        ABIPreserved, std::back_inserter(RegsSpilledToStack),
-        [&](auto Reg) { return !llvm::is_contained(RegsSpilledToMem, Reg); });
+    for (auto Reg : Tgt.getCalleeSavedRegs(State.getSubtargetInfo()))
+      if (!llvm::is_contained(RegsSpilledToMem, Reg))
+        appendSpillOrReserveWrites(RP, Reg, RegsSpilledToStack);
   }
 
-  std::tie(ProgCfg.StackPointer, ProgCfg.ReturnAddress) = configureSPandRA(
-      RP, Tgt, RI, RegsSpilledToStack, Ctx, Cfg, Opts, HasSPRelativeInstrs);
+  auto InitMode = MemInitOpts.InitializeMemory.value();
+  bool CallsMemInit =
+      !MemInitOpts.ExternalMemInitRoutine && InitMode.isDuringRuntime() &&
+      (InitMode.isLoadsInit() || !ProgCfg.Sections.generalRWSections().empty());
+  bool HasSupportCalls = CallsMemInit || Cfg.PassCfg.SMC.has_value();
+  std::tie(ProgCfg.StackPointer, ProgCfg.ReturnAddress) =
+      configureSPandRA(RP, Tgt, RI, RegsSpilledToStack, Ctx, Cfg, Opts,
+                       HasSPRelativeInstrs, HasSupportCalls);
   llvm::copy(RegsSpilledToStack, std::back_inserter(ProgCfg.SpilledToStack));
   llvm::copy(RegsSpilledToMem, std::back_inserter(ProgCfg.SpilledToMem));
 }
@@ -1528,10 +1584,11 @@ Expected<Config> Config::create(IncludePreprocessor &IPP, RegPoolWrapper &RP,
   if (DiagCtx.ExtraError)
     return std::move(DiagCtx.ExtraError);
 
+  auto MemInitOpts = copyOptionsToMemInitOptions();
   normalizeProgramLevelOptions(Cfg, State, RP, OpCC, Seed,
-                               copyOptionsToProgramOptions());
+                               copyOptionsToProgramOptions(), MemInitOpts);
   normalizeRegInitOptions(Cfg, State, copyOptionsToRegInitOptions());
-  normalizeMemInitOptions(Cfg, State, copyOptionsToMemInitOptions());
+  normalizeMemInitOptions(Cfg, State, MemInitOpts);
   normalizeModelOptions(Cfg, State, copyOptionsToModelOptions());
   if ((Err = normalizeInstrGenOptions(Cfg, State,
                                       copyOptionsToInstrGenOptions())))
@@ -1905,17 +1962,10 @@ void Config::validateAll(LLVMState &State, const OpcodeCache &OpCC,
                                       State.getSnippyTarget(), OpCC, *this);
 
   if (!PassCfg.ModelPluginConfig.runOnModel() &&
-      !PassCfg.RegistersConfig.FinalStateOutputYaml.empty())
+      !PassCfg.RegistersConfig.FinalStateOutputYaml.empty()) {
     snippy::fatal("Dump resulting registers can't be done",
                   "dump-registers-yaml option is passed but model-plugin "
                   "is not provided.");
-
-  if (hasCallInstrs(Tgt)) {
-    auto RA = ProgramCfg.ReturnAddress;
-    if (RP.isReserved(RA))
-      snippy::fatal(State.getCtx(),
-                    "Cannot generate requested call instructions",
-                    "return address register is explicitly reserved.");
   }
 
   if (auto &PreserveGroups = ProgramCfg.PreserveCallerSavedGroups;
@@ -1952,13 +2002,23 @@ void Config::validateAll(LLVMState &State, const OpcodeCache &OpCC,
 
   auto SP = ProgramCfg.StackPointer;
   if (llvm::any_of(ProgramCfg.SpilledToStack,
-                   [SP](auto Reg) { return Reg == SP; }))
+                   [SP](auto Reg) { return Reg == SP; })) {
     snippy::fatal("Stack pointer cannot be spilled. Remove it from "
                   "spill register list.");
+  }
+  auto ABIRA = Tgt.getReturnAddress();
+  if (PassCfg.InstrsGenerationConfig.useRetAsLastInstr() &&
+      RP.isReserved(ABIRA, AccessMaskBit::SupportR)) {
+    snippy::fatal(
+        Ctx, "Cannot generate return as the last instruction",
+        "incoming ABI return address " +
+            RP.describeReservedAccess(ABIRA, AccessMaskBit::SupportR) + ".");
+  }
   if (!ProgramCfg.stackEnabled()) {
-    if (!ProgramCfg.SpilledToStack.empty())
+    if (!ProgramCfg.SpilledToStack.empty()) {
       snippy::fatal(Ctx, "Cannot spill requested registers",
                     "no stack space allocated.");
+    }
 
     if (hasCallInstrs(Tgt) &&
         std::visit([](auto &&Layout) { return Layout.getDepth(); }, CGLayout) >

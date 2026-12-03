@@ -1,0 +1,47 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: This test checks that preserve-ra never touches a hard-reserved register.
+
+# RUN: sed 's/X1_RESERVATION/[R]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -layout-include-dir=%S |& FileCheck %s
+
+# RUN: sed 's/X1_RESERVATION/[R]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -layout-include-dir=%S -honor-target-abi \
+# RUN: |& FileCheck %s
+
+# RUN: sed 's/X1_RESERVATION/[R]/' %s > %t.yaml
+# RUN: not llvm-snippy %t.yaml -layout-include-dir=%S -function-number=2 \
+# RUN: |& FileCheck %s --check-prefix=ERR
+
+# RUN: sed 's/X1_RESERVATION/[W]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -layout-include-dir=%S -function-number=2 \
+# RUN: |& FileCheck %s --check-prefix=W
+
+options:
+  mtriple: riscv64
+  num-instrs: 1000
+  dump-mf: on
+  redefine-ra: RA
+  preserve-ra: on
+
+include:
+  - ../../../../ABI/calls/Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADDI, 1.0]
+
+register-reservation:
+  - X1: X1_RESERVATION
+
+# CHECK-NOT: $x1{{[^0-9]|$}}
+# CHECK: EBREAK
+# CHECK-NOT: $x1{{[^0-9]|$}}
+
+# ERR: error: Cannot generate function return:
+# ERR-SAME: return address register X1 is reserved for support reads.
+
+# W-NOT: SD $x1,
+# W-NOT: $x1 =
+# W: PseudoJALRRet $x1
+# W-NOT: SD $x1,
+# W-NOT: $x1 =

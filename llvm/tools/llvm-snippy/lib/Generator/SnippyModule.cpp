@@ -284,19 +284,21 @@ void SnippyProgramContext::initializeStackSection(
                       "\" section must be RW");
 
   if (StackSection) {
-    if (StackSection->VMA % Align != 0)
+    if (StackSection->VMA % Align != 0) {
       snippy::fatal(Ctx, "Stack configure failed",
                     "Stack section VMA must be " + Twine(Align) +
                         " bytes aligned.");
-    if (StackSection->Size % Align != 0)
+    }
+    if (StackSection->Size % Align != 0) {
       snippy::fatal(Ctx, "Stack configure failed",
                     "Stack section size must be " + Twine(Align) +
                         " bytes aligned.");
-
-    if (getRegisterPool().isReserved(SP))
+    }
+    if (getRegisterPoolView().isReserved(SP)) {
       snippy::fatal(Ctx, "Failed to initialize stack",
                     "stack pointer register is "
                     "explicitly reserved.");
+    }
   }
 }
 const IRegisterState &SnippyProgramContext::getInitialRegisterState(
@@ -326,7 +328,9 @@ SnippyProgramContext::SnippyProgramContext(LLVMState &State,
                                            const OpcodeCache &OpCc,
                                            const ProgramConfig &Settings)
     : Cfg(&Settings), State(&State), RegGen(&RegGen),
-      RegPoolsStorage(std::move(Pools)), OpCC(&OpCc),
+      RegPoolsStorage(
+          std::make_unique<RegPoolStorage>(State, std::move(Pools))),
+      OpCC(&OpCc),
       PLinker(std::make_unique<Linker>(
           State.getCtx(), Settings.Sections,
           Settings.MangleExportedNames ? Settings.EntryPointName : "")),

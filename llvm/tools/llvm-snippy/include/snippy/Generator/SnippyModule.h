@@ -251,10 +251,17 @@ public:
   auto hasSelfcheckSections() const { return SelfcheckSection.has_value(); }
   auto &getSelfcheckSection() const { return *SelfcheckSection; }
 
-  // We return by value here to enforce copy
+  // Push a temporary pool for the lifetime of the returned wrapper.
+  // Return by value to enforce copy.
   RegPoolWrapper getRegisterPool() {
     assert(State);
-    return {State->getSnippyTarget(), State->getRegInfo(), RegPoolsStorage};
+    return {State->getSnippyTarget(), State->getRegInfo(),
+            RegPoolsStorage->Pools};
+  }
+
+  // Read all active layers without changing the stack.
+  const RegPoolWrapper &getRegisterPoolView() const {
+    return RegPoolsStorage->View;
   }
 
   // May fail if no appropriate section found or if all suitable section
@@ -362,10 +369,22 @@ private:
   const OpcodeHistogram &tryInsertOpcHist(const OpcodeHistogram &OpcHist);
   const OpcodeHistogram &tryInsertOpcHist(OpcodeHistogram &&OpcHist);
 
+  struct RegPoolStorage {
+    RegPoolStorage(LLVMState &State, std::vector<RegPool> &&InitialPools)
+        : Pools(std::move(InitialPools)),
+          View(State.getSnippyTarget(), State.getRegInfo(), Pools) {
+      // Remove the layer added by View so root access still sees one pool.
+      Pools.pop_back();
+    }
+
+    std::vector<RegPool> Pools;
+    const RegPoolWrapper View;
+  };
+
   const ProgramConfig *Cfg;
   LLVMState *State = nullptr;
   RegisterGenerator *RegGen = nullptr;
-  std::vector<RegPool> RegPoolsStorage;
+  std::unique_ptr<RegPoolStorage> RegPoolsStorage;
 
   const OpcodeCache *OpCC = nullptr;
   std::unique_ptr<Linker> PLinker;

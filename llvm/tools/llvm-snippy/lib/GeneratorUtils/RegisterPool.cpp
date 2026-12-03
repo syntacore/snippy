@@ -39,7 +39,7 @@ bool checkAccessMask(AccessMaskBit Mask, AccessMaskBit ToCheck) {
   return invokeWithCast<unsigned>(std::bit_and<unsigned>(), Mask, ToCheck);
 }
 
-void addToAccessMask(AccessMaskBit Mask, AccessMaskBit ToAdd) {
+void addToAccessMask(AccessMaskBit &Mask, AccessMaskBit ToAdd) {
   invokeWithCastAndAssign<unsigned>(Mask, ToAdd, std::bit_or<unsigned>());
 }
 
@@ -227,6 +227,44 @@ RegPoolWrapper::getAllAvailableRegisters(const MCRegisterClass &RegClass,
                                          const MachineBasicBlock &MBB,
                                          AccessMaskBit AccessMask) const {
   return AvailableRegisterImpl::getAll(*this, RegClass, MBB, AccessMask);
+}
+
+std::string
+RegPoolWrapper::describeReservedAccess(MCRegister Reg, AccessMaskBit Access,
+                                       const MachineBasicBlock *MBB) const {
+  auto IsBlocked = [&](AccessMaskBit Bit) {
+    return (Access & Bit) != AccessMaskBit::None &&
+           (MBB ? isReserved(Reg, *MBB, Bit) : isReserved(Reg, Bit));
+  };
+  auto Describe = [](bool Read, bool Write) -> StringRef {
+    if (Read && Write)
+      return "reads and writes";
+    if (Read)
+      return "reads";
+    if (Write)
+      return "writes";
+    return "";
+  };
+  auto Primary = Describe(IsBlocked(AccessMaskBit::PrimaryR),
+                          IsBlocked(AccessMaskBit::PrimaryW));
+  auto Support = Describe(IsBlocked(AccessMaskBit::SupportR),
+                          IsBlocked(AccessMaskBit::SupportW));
+  assert((!Primary.empty() || !Support.empty()) && "Expected reserved access");
+
+  std::string Message;
+  raw_string_ostream OS(Message);
+  OS << "register " << RegInfo.getName(Reg) << " is reserved for ";
+  if (Primary == Support) {
+    OS << Primary;
+  } else {
+    if (!Primary.empty())
+      OS << "primary " << Primary;
+    if (!Primary.empty() && !Support.empty())
+      OS << " and ";
+    if (!Support.empty())
+      OS << "support " << Support;
+  }
+  return Message;
 }
 
 } // namespace snippy

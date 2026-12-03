@@ -177,7 +177,7 @@ public:
   //  size_t - 8 bytes for RV64, 4 bytes for RV32
   //  void __snippy_random(size_t Start, size_t Size,
   //                       size_t Seed,  size_t Offset);
-  //  (additionally it uses a5, a6, a7 regs as temporary)
+  //  (additionally it uses a4, a5, a6 regs as temporary)
   // Start  - section start
   // Size   - size of the section
   // Seed   - memory seed
@@ -193,12 +193,23 @@ public:
                                  /*TmpB*/ RISCV::X15,
                                  /*TmpC*/ RISCV::X16};
     auto &RP = IGC.getRegPool();
+    auto &ProgCtx = IGC.ProgCtx;
+    auto &State = ProgCtx.getLLVMState();
+    const auto &RegInfo = State.getRegInfo();
 
-    if (!FollowCallingConvention) {
+    if (FollowCallingConvention) {
+      auto Reserved = llvm::find_if(Regs, [&](unsigned Reg) {
+        return RP.isReserved(Reg, AccessMaskBit::SupportRW);
+      });
+      if (Reserved != Regs.end()) {
+        snippy::fatal(
+            State.getCtx(), "Cannot allocate memory initialization registers",
+            "--external-mem-init-routine uses fixed ABI registers; " +
+                RP.describeReservedAccess(*Reserved, AccessMaskBit::SupportRW) +
+                ".");
+      }
+    } else {
       // Override default argument registers with randomly chosen ones.
-      auto &ProgCtx = IGC.ProgCtx;
-      const auto &State = ProgCtx.getLLVMState();
-      const auto &RegInfo = State.getRegInfo();
       const auto &RegClass = RegInfo.getRegClass(RISCV::GPRNoX0RegClassID);
       auto RA = ProgCtx.getReturnAddress();
       // __snippy_random ends with ret instruction,
@@ -208,10 +219,9 @@ public:
           "Function call regs", RegInfo, RegClass, IGC.MBB, Filter);
     }
 
-    // Registers must not be overrided by caller code.
-    for (auto &&Reg : Regs) {
+    // Registers must not be overridden by caller code
+    for (auto &&Reg : Regs)
       RP.addReserved(Reg);
-    }
 
     auto &&[Start, Size, Seed, Offset, TmpA, TmpB, TmpC] = Regs;
     MemInitRegs = {Start, Size, Seed, Offset, TmpA, TmpB, TmpC};

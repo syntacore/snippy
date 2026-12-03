@@ -438,7 +438,7 @@ struct ReturnAddressRegGenerator {
 public:
   ReturnAddressRegGenerator(GeneratorContext &SGCtx)
       : State(SGCtx.getProgramContext().getLLVMState()),
-        RP(SGCtx.getProgramContext().getRegisterPool()),
+        RP(SGCtx.getProgramContext().getRegisterPoolView()),
         SP(SGCtx.getProgramContext().getStackPointer()) {
     auto &Cfg = SGCtx.getConfig();
     auto &Tgt = State.getSnippyTarget();
@@ -469,7 +469,7 @@ public:
 private:
   std::vector<MCRegister> RegsSuitableForRA;
   const LLVMState &State;
-  RegPoolWrapper RP;
+  const RegPoolWrapper &RP;
   MCRegister SP;
 };
 

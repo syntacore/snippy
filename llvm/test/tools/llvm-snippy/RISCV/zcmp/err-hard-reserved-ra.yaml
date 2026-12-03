@@ -1,0 +1,24 @@
+# REQUIRES: riscv-snippy-model-None
+
+# RUN: not llvm-snippy %s -mtriple=riscv32 \
+# RUN: |& FileCheck %s
+
+# RUN: not llvm-snippy %s -mtriple=riscv64 \
+# RUN: |& FileCheck %s
+
+options:
+  mattr: +zcmp
+  num-instrs: 1
+
+include:
+  - ../Inputs/sections.yaml
+
+register-reservation:
+  - X1: [R]
+
+histogram:
+  - [CM_PUSH, 1.0]
+
+# CHECK: error: Cannot generate CM_PUSH:
+# CHECK-SAME: the register list requires ra,
+# CHECK-SAME: but register X1 is reserved for primary reads.

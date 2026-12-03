@@ -1,0 +1,44 @@
+# REQUIRES: riscv-snippy-model-None
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+# COM: With code layout a callee saves all callee-saved registers except
+# COM: the hard-reserved ones.
+
+options:
+  mtriple: riscv64
+  num-instrs: 100
+  dump-mf: on
+  function-number: 2
+
+include:
+  - ../../../../ABI/calls/Inputs/sections-with-stack.yaml
+
+histogram:
+    - [ADD, 1.0]
+    - [JALR, 1.0]
+
+code-layout:
+  ranges:
+    - start: 0x210000
+      size: 0x100000
+      stride: 0x1
+      first-offset: 0
+      last-offset: 0x0
+
+register-reservation:
+  - X9: [W]
+  - X18: [SW]
+  - X19: [R]
+
+# CHECK-NOT: SD $x9
+# CHECK-NOT: SD $x19
+# CHECK: JALR
+# CHECK-NOT: SD $x9
+# CHECK-NOT: SD $x19
+# CHECK: SD $x18,
+# CHECK-NOT: SD $x9
+# CHECK-NOT: SD $x19
+# CHECK: $x18 = LD
+# CHECK-NOT: SD $x9
+# CHECK-NOT: SD $x19

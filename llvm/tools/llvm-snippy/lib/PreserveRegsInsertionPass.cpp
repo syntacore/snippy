@@ -112,9 +112,11 @@ private:
                           MutatedRegs.begin(), MutatedRegs.end(),
                           std::back_inserter(Result));
     auto RA = getAnalysis<FunctionGenerator>().getRAFor(MF);
-    auto RAIt = llvm::find(Result, RA);
-    if (RAIt != Result.end())
-      Result.erase(RAIt);
+    llvm::erase(Result, RA);
+
+    const auto &RP = getAnalysis<RootRegPoolWrapper>().getPool();
+    RP.dropReservedRegisters(Result, AccessMaskBit::SupportRW);
+
     return Result;
   }
 

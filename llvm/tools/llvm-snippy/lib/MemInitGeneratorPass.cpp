@@ -13,6 +13,7 @@
 #include "snippy/Generator/GeneratorContextPass.h"
 #include "snippy/Generator/MemoryManager.h"
 #include "snippy/Generator/Policy.h"
+#include "snippy/Support/DiagnosticInfo.h"
 
 #include "llvm/CodeGen/MachineModuleInfo.h"
 
@@ -141,7 +142,16 @@ void MemInitGenerator::generateLoadsInit(Module &M) {
 
 bool MemInitGenerator::runOnModule(Module &M) {
   assert(InitMode.isDuringRuntime());
-  auto RandFuncName = MemManager->getExternalRandomizerName();
+  auto &ProgCtx =
+      getAnalysis<GeneratorContextWrapper>().getContext().getProgramContext();
+  auto RA = ProgCtx.getReturnAddress();
+  const auto &RP = ProgCtx.getRegisterPoolView();
+  if (RP.isReserved(RA, AccessMaskBit::SupportR)) {
+    snippy::fatal(M.getContext(), "Cannot generate memory initializer return",
+                  "return address " +
+                      RP.describeReservedAccess(RA, AccessMaskBit::SupportR) +
+                      ".");
+  }
   if (InitMode == MemInitMode::RuntimeFull) {
     generateRandomGen(M);
     return true;

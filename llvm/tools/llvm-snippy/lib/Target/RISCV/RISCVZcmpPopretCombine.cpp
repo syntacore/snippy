@@ -59,9 +59,9 @@ public:
 private:
   void replaceEpilogueWithPopret(unsigned PopretOpcode, uint64_t RList,
                                  MachineBasicBlock &MBB);
-  // Returns RList value for CM_POPRET/CM_POPRETZ instruction
-  uint64_t replacePrologueWithRListSpill(unsigned PopretOpcode,
-                                         MachineBasicBlock &MBB);
+  std::optional<uint64_t>
+  replacePrologueWithRListSpill(MachineBasicBlock &PrologueMBB,
+                                const MachineBasicBlock &EpilogueMBB);
 };
 
 char RISCVZcmpPopretCombine::ID = 0;
@@ -87,12 +87,23 @@ bool RISCVZcmpPopretCombine::runOnMachineFunction(MachineFunction &MF) {
 
   if (!PopretGen) {
     STI = &MF.getSubtarget<RISCVSubtarget>();
-    // We add weight of the PreudoRET to indicate the case when we do
-    // not replace the usual prologue and epilogue with any popret instruction.
+    // PseudoRET leaves the original prologue and epilogue in place.
     std::map<unsigned, double> PopretOpcWeight = {
         {RISCV::PseudoRET, 1.0},
-        {RISCV::CM_POPRET, Hist.weight(RISCV::CM_POPRET)},
-        {RISCV::CM_POPRETZ, Hist.weight(RISCV::CM_POPRETZ)}};
+        {RISCV::CM_POPRET, Hist.weight(RISCV::CM_POPRET)}};
+    if (Hist.contains(RISCV::CM_POPRETZ)) {
+      const auto &RP = ProgCtx.getRegisterPoolView();
+      // CM_POPRETZ always writes to X10, so we can't use if X10 is reserved
+      if (RP.isReserved(RISCV::X10, AccessMaskBit::PrimaryW)) {
+        snippy::warn(WarningName::InstructionHistogram,
+                     MF.getFunction().getContext(),
+                     "CM_POPRETZ will not be generated",
+                     "the instruction writes to reserved register X10 (a0).");
+      } else {
+        PopretOpcWeight.emplace(RISCV::CM_POPRETZ,
+                                Hist.weight(RISCV::CM_POPRETZ));
+      }
+    }
     OpcodeHistogram PopretHist(PopretOpcWeight);
     PopretGen = ProgCtx.createDefaultOpcodeGenerator(PopretHist);
   }
@@ -107,24 +118,47 @@ bool RISCVZcmpPopretCombine::runOnMachineFunction(MachineFunction &MF) {
   if (PopretOpcode == RISCV::PseudoRET)
     return false;
 
-  auto RList = replacePrologueWithRListSpill(PopretOpcode, MF.front());
-  replaceEpilogueWithPopret(PopretOpcode, RList, MF.back());
+  auto RList = replacePrologueWithRListSpill(MF.front(), MF.back());
+  if (!RList)
+    return false;
+  replaceEpilogueWithPopret(PopretOpcode, *RList, MF.back());
   return true;
 }
 
-// Returns RList value for CM_POPRET/CM_POPRETZ instruction
-uint64_t
-RISCVZcmpPopretCombine::replacePrologueWithRListSpill(unsigned PopretOpcode,
-                                                      MachineBasicBlock &MBB) {
+// RList sometimes cannot cover all needed registers, for example when some of
+// them are reserved. In that case, RList is shrunk until all of it's registers
+// can be used. All other registers are left out - they're handled with ordinary
+// spills and restores.
+std::optional<uint64_t> RISCVZcmpPopretCombine::replacePrologueWithRListSpill(
+    MachineBasicBlock &PrologueMBB, const MachineBasicBlock &EpilogueMBB) {
   auto &SGCtx = getAnalysis<GeneratorContextWrapper>().getContext();
   auto &ProgCtx = SGCtx.getProgramContext();
-  auto &Tgt = ProgCtx.getLLVMState().getSnippyTarget();
+  auto &State = ProgCtx.getLLVMState();
+  auto &Tgt = State.getSnippyTarget();
+
+  InstructionGenerationContext IGC(PrologueMBB, PrologueMBB.end(), SGCtx);
+  auto RP = IGC.pushRegPool();
+  const auto &InstrDesc = State.getInstrInfo().get(RISCV::CM_POPRET);
+  auto RequestedRList =
+      Tgt.generateTargetOperand(InstrDesc, /*OperandIdx=*/0,
+                                /*StridedImm=*/{}, ProgCtx, IGC.getCommonCfg())
+          .getImm();
+  auto RList = shrinkZcmpRListToAvailable(RequestedRList, [&](MCRegister Reg) {
+    return RP->isReserved(Reg, PrologueMBB, AccessMaskBit::SupportR) ||
+           RP->isReserved(Reg, EpilogueMBB, AccessMaskBit::SupportW);
+  });
+  if (!RList)
+    return std::nullopt;
+
+  // We will need to spill of exactly as many registers as CM_POPRET/CM_POPRETZ
+  // will reload (RList).
+  auto SpilledToStack = getSpilledRegsFromRList(*RList);
 
   // The reverse order, because the corresponding SP decrement occurs before the
   // main store instruction, and we must be able to meet the store first, and
   // then delete the corresponding decrement.
   bool NeedDeleteSPDec = false;
-  for (auto &&MI : make_early_inc_range(llvm::reverse(MBB))) {
+  for (auto &&MI : make_early_inc_range(llvm::reverse(PrologueMBB))) {
     if (NeedDeleteSPDec) {
       assert(MI.getOpcode() == RISCV::ADDI);
       MI.eraseFromParent();
@@ -138,25 +172,15 @@ RISCVZcmpPopretCombine::replacePrologueWithRListSpill(unsigned PopretOpcode,
     assert(FirstOperand.isReg());
     // We need delete only GPRs spills, because popret instructions reloads only
     // callee-saved GPRs.
-    if (!RISCV::GPRRegClass.contains(FirstOperand.getReg()))
+    if (!is_contained(SpilledToStack, FirstOperand.getReg().asMCReg()))
       continue;
     MI.eraseFromParent();
     NeedDeleteSPDec = true;
   }
 
-  assert(!MBB.empty());
-  InstructionGenerationContext IGC(MBB, MBB.begin(), SGCtx);
-  const auto &InstrInfo = ProgCtx.getLLVMState().getInstrInfo();
-  const auto &InstrDesc = InstrInfo.get(RISCV::CM_POPRET);
-  auto RList = Tgt.generateTargetOperand(InstrDesc, /* OperandIdx */ 0,
-                                         /* StridedImm */ {}, ProgCtx,
-                                         IGC.getCommonCfg())
-                   .getImm();
-  // We have already removed creation stack frame (spilling callee-saved
-  // registers to the stack). Now we need to spill of exactly as many
-  // registers as CM_POPRET/CM_POPRETZ will reload (RList).
-  auto SpilledToStack = getSpilledRegsFromRList(RList);
-  auto RP = IGC.pushRegPool();
+  // Spill the RList first so ordinary reloads can pop their slots before
+  // CM_POPRET consumes the RList slots.
+  IGC.Ins = PrologueMBB.begin();
   // Forbid spilled registers to be potentially used as scratch registers
   // for address forming.
   for (auto SpillReg : SpilledToStack)
@@ -165,7 +189,7 @@ RISCVZcmpPopretCombine::replacePrologueWithRListSpill(unsigned PopretOpcode,
   // reverse needed because of the order in which the registers are reloaded in
   // popret instructions
   for (auto SpillReg : llvm::reverse(SpilledToStack)) {
-    MBB.addLiveIn(SpillReg);
+    PrologueMBB.addLiveIn(SpillReg);
     Tgt.generateSpillToStack(IGC, SpillReg, RISCV::X2);
   }
   return RList;
@@ -197,6 +221,7 @@ static auto getRListOffset(uint64_t RList, const LLVMState &State,
 void RISCVZcmpPopretCombine::replaceEpilogueWithPopret(unsigned PopretOpcode,
                                                        uint64_t RList,
                                                        MachineBasicBlock &MBB) {
+  auto SpilledToStack = getSpilledRegsFromRList(RList);
   bool NeedDeleteSPInc = false;
   for (auto &&MI : make_early_inc_range(MBB)) {
     if (NeedDeleteSPInc) {
@@ -211,7 +236,7 @@ void RISCVZcmpPopretCombine::replaceEpilogueWithPopret(unsigned PopretOpcode,
     assert(FirstOperand.isReg());
     // We need delete only GPRs reloads, because popret instructions reloads
     // only callee-saved GPRs.
-    if (!RISCV::GPRRegClass.contains(FirstOperand.getReg()))
+    if (!is_contained(SpilledToStack, FirstOperand.getReg().asMCReg()))
       continue;
     MI.eraseFromParent();
     NeedDeleteSPInc = true;
@@ -219,7 +244,8 @@ void RISCVZcmpPopretCombine::replaceEpilogueWithPopret(unsigned PopretOpcode,
 
   // We have already removed stack termination (reloading of callee-saved
   // registers from the stack). Now we need to delete the RET instruction and
-  // insert CM_POPRET/CM_POPRETZ instead of the entire deleted epilogue.
+  // insert CM_POPRET/CM_POPRETZ instead of the (maybe partially) deleted
+  // epilogue.
   assert(!MBB.empty());
   MachineInstr &RetInstr = MBB.back();
   assert(RetInstr.isReturn());

@@ -1,0 +1,77 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: This test checks hard and soft global-register handling at external calls.
+
+# RUN: sed 's/X3_RESERVATION/[R]/;s/X4_RESERVATION/[W]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml |& FileCheck %s --check-prefix=HARD
+
+# RUN: sed 's/X3_RESERVATION/[R]/;s/X4_RESERVATION/[W]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -honor-target-abi |& FileCheck %s --check-prefix=HARD
+
+# RUN: sed 's/X3_RESERVATION/[RW]/;s/X4_RESERVATION/[RW]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -honor-target-abi |& FileCheck %s --check-prefix=RW
+
+# RUN: sed 's/X3_RESERVATION/[SR]/;s/X4_RESERVATION/[SRW]/' %s > %t.yaml
+# RUN: llvm-snippy %t.yaml -honor-target-abi |& FileCheck %s --check-prefix=SOFT
+
+options:
+  mtriple: riscv64
+  num-instrs: 100
+  dump-mf: on
+  external-stack: on
+
+sections:
+  - name: 1
+    VMA: 0x210000
+    LMA: 0x210000
+    SIZE: 0x100000
+    ACCESS: rx
+  - name: 2
+    VMA: 0x400000
+    LMA: 0x400000
+    SIZE: 0x100000
+    ACCESS: rw
+  - name: utility
+    VMA: 0x500000
+    LMA: 0x500000
+    SIZE: 0x100000
+    ACCESS: rw
+
+call-graph:
+  entry-point: SnippyFunction
+  function-list:
+    - name: SnippyFunction
+      callees:
+        - myfunc
+    - name: myfunc
+      external: true
+
+histogram:
+  - [ADDI, 1.0]
+  - [JAL, 1.0]
+
+register-reservation:
+  - X3: X3_RESERVATION
+  - X4: X4_RESERVATION
+
+# HARD-NOT: $x3{{[^01]|$}}
+# HARD-NOT: SD $x4,
+# HARD-NOT: $x4 =
+# HARD: PseudoJALCall @myfunc
+# HARD-NOT: $x3{{[^01]|$}}
+# HARD-NOT: SD $x4,
+# HARD-NOT: $x4 =
+
+# RW-NOT: $x3{{[^01]|$}}
+# RW-NOT: $x4
+# RW: PseudoJALCall @myfunc
+# RW-NOT: $x3{{[^01]|$}}
+# RW-NOT: $x4
+
+# SOFT: SD $x3,
+# SOFT: SD $x4,
+# SOFT: $x3 = LD
+# SOFT: $x4 = LD
+# SOFT: PseudoJALCall @myfunc
+# SOFT: $x3 = LD
+# SOFT: $x4 = LD

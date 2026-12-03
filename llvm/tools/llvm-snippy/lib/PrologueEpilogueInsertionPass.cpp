@@ -46,7 +46,8 @@ public:
                           SGCtx.getProgramContext().getOutputSectionFor(MF));
   }
 
-  auto leaveOnlyCalleeSaved(MachineFunction &MF, std::vector<MCRegister> Res) {
+  void leaveOnlyCalleeSaved(MachineFunction &MF,
+                            SmallVectorImpl<MCRegister> &Res) {
     auto &SGCtx = getAnalysis<GeneratorContextWrapper>().getContext();
     auto &ProgCtx = SGCtx.getProgramContext();
     auto &State = ProgCtx.getLLVMState();
@@ -60,7 +61,7 @@ public:
     // Works only with sorted containers.
     llvm::sort(Res);
     llvm::sort(CallerSaved);
-    std::vector<MCRegister> Result;
+    SmallVector<MCRegister> Result;
     auto RA = getRAFor(MF);
     auto HasRAReg = llvm::any_of(Res, [RA](auto Reg) { return Reg == RA; });
     std::set_difference(Res.begin(), Res.end(), CallerSaved.begin(),
@@ -76,7 +77,7 @@ public:
     llvm::erase_if(Result, [&](auto &&Reg) {
       return !SnippyTgt.isRegClassSupported(Reg);
     });
-    return Result;
+    Res = std::move(Result);
   }
 
   MCRegister getRAFor(MachineFunction &MF) {
@@ -91,47 +92,44 @@ public:
     auto &FG = getAnalysis<FunctionGenerator>();
     auto RA = getRAFor(MF);
 
-    std::vector<MCRegister> Ret;
-    if (MF.getName() == SMCManagerT::SMCTgtFuncName) {
-      Ret.push_back(RA);
-      return Ret;
-    }
-    if (FG.isRootFunction(MF)) {
-      llvm::copy(SGCtx.getConfig().ProgramCfg.getRegsSpilledToStack(),
-                 std::back_inserter(Ret));
-    } else {
+    auto SpilledRegs = [&]() -> SmallVector<MCRegister> {
+      if (MF.getName() == SMCManagerT::SMCTgtFuncName)
+        return {RA};
+
+      if (FG.isRootFunction(MF))
+        return to_vector(SGCtx.getConfig().ProgramCfg.getRegsSpilledToStack());
+
       // Code layout may modify function code after this pass and it's
       // not enough to save only mutated registers if code layout enabled,
       // so we should follow the ABI
       if (SGCtx.getConfig().PassCfg.CodeLayout) {
-        auto &State = ProgCtx.getLLVMState();
-        auto &Tgt = State.getSnippyTarget();
-        llvm::copy(Tgt.getCalleeSavedRegs(State.getSubtargetInfo()),
-                   std::back_inserter(Ret));
-        Ret.push_back(RA);
-        return Ret;
+        auto Regs =
+            to_vector(SnippyTgt.getCalleeSavedRegs(State.getSubtargetInfo()));
+        Regs.push_back(RA);
+        return Regs;
       }
-      auto RegSet = getAllMutatedRegs(MF);
-      llvm::copy(RegSet, std::back_inserter(Ret));
-      // FIXME: some target-dependent passes may insert code clobbering return
-      // address, so spill it anyway, We should prohibit such behavior in
-      // future.
-      if (!RegSet.count(RA))
-        Ret.push_back(RA);
-    }
 
-    llvm::erase_if(
-        Ret, [&](auto &&Reg) { return !SnippyTgt.isRegClassSupported(Reg); });
+      auto MutatedRegs = getAllMutatedRegs(MF);
+      // FIXME: Some target passes may clobber RA after spill selection.
+      if (!MutatedRegs.count(RA))
+        MutatedRegs.emplace(RA);
+      return to_vector(MutatedRegs);
+    }();
 
-    return Ret;
+    llvm::erase_if(SpilledRegs, [&](auto &&Reg) {
+      return !SnippyTgt.isRegClassSupported(Reg);
+    });
+
+    return SpilledRegs;
   }
 
   void generateStackInitialization(InstructionGenerationContext &IGC);
   void generateStackTermination(InstructionGenerationContext &IGC);
   void generateEntryInitialization(InstructionGenerationContext &IGC,
-                                   ArrayRef<MCRegister> SpilledToMem);
+                                   ArrayRef<MCRegister> SpilledToMem,
+                                   bool CanReadRAABI);
   void generateExitTermination(InstructionGenerationContext &IGC,
-                               RegPoolWrapper &RP);
+                               RegPoolWrapper &RP, bool CanWriteRAABI);
 
   std::pair<MachineBasicBlock *, MachineBasicBlock::iterator>
   findPlaceForPrologue(MachineFunction &MF);
@@ -193,7 +191,7 @@ static MCRegister getRegisterForPreservedSPSpill(SnippyProgramContext &ProgCtx,
   if (ProgCtx.hasExternalStack())
     return SnippyTgt.getStackPointer();
 
-  auto RP = ProgCtx.getRegisterPool();
+  const auto &RP = ProgCtx.getRegisterPoolView();
   const auto &SPRegs = SnippyTgt.getRegsSuitableForSP();
   return RP.getAvailableRegister(
       "suitable for SP scratch register for preserved reg spill",
@@ -351,7 +349,8 @@ static void generateSpillToMem(InstructionGenerationContext &IGC,
 }
 
 void PrologueEpilogueInsertion::generateEntryInitialization(
-    InstructionGenerationContext &IGC, ArrayRef<MCRegister> SpilledToMem) {
+    InstructionGenerationContext &IGC, ArrayRef<MCRegister> SpilledToMem,
+    bool CanReadRAABI) {
   // Utility spills may allocate scratch registers before the incoming ABI
   // values have been captured. Protect external SP until stack initialization
   // consumes it, and incoming RA until its copy consumes it. Release these
@@ -364,14 +363,15 @@ void PrologueEpilogueInsertion::generateEntryInitialization(
   auto RA = getRAFor(*IGC.MBB.getParent());
   auto RAABI = SnippyTgt.getReturnAddress();
   auto SPABI = SnippyTgt.getStackPointer();
+  bool CopyRA = RA != RAABI && CanReadRAABI;
   auto EntryRP = IGC.pushRegPool();
   if (ProgCtx.hasExternalStack()) {
     // Incoming SP remains live until stack initialization captures it.
     EntryRP->addReserved(SPABI);
     IGC.MBB.addLiveIn(SPABI);
   }
-  if (!ProgCtx.hasExternalStack() || RA != SPABI) {
-    if (RA != RAABI) {
+  if (!CopyRA || !ProgCtx.hasExternalStack() || RA != SPABI) {
+    if (CopyRA) {
       // Protect the source only while copying it. Later initialization may
       // reuse RAABI as scratch once the incoming return address is in RA.
       auto CopyRP = IGC.pushRegPool();
@@ -400,7 +400,7 @@ void PrologueEpilogueInsertion::generateEntryInitialization(
 }
 
 void PrologueEpilogueInsertion::generateExitTermination(
-    InstructionGenerationContext &IGC, RegPoolWrapper &RP) {
+    InstructionGenerationContext &IGC, RegPoolWrapper &RP, bool CanWriteRAABI) {
   auto &ProgCtx = IGC.ProgCtx;
   const auto &SnippyTgt = ProgCtx.getLLVMState().getSnippyTarget();
   const auto &PassCfg =
@@ -423,7 +423,9 @@ void PrologueEpilogueInsertion::generateExitTermination(
     return;
   }
 
-  SnippyTgt.copyRegToReg(IGC, SnippyTgt.getStackPointer(), RAABI);
+  // A hard write reservation keeps incoming RA in its original register.
+  if (CanWriteRAABI)
+    SnippyTgt.copyRegToReg(IGC, SnippyTgt.getStackPointer(), RAABI);
   generateStackTermination(IGC);
 }
 
@@ -445,6 +447,9 @@ bool PrologueEpilogueInsertion::insertPrologue(
   auto &&[MBB, Ins] = findPlaceForPrologue(MF);
 
   InstructionGenerationContext InstrGenCtx{*MBB, Ins, SGCtx};
+  // Check hard reservations before reserving spills against scratch use.
+  bool CanReadRAABI = !ProgCtx.getRegisterPoolView().isReserved(
+      SnippyTgt.getReturnAddress(), AccessMaskBit::SupportR);
   auto RP = InstrGenCtx.pushRegPool();
 
   // Forbid spilled registers to be potentially used as scratch registers
@@ -452,7 +457,7 @@ bool PrologueEpilogueInsertion::insertPrologue(
   for (auto SpillReg : SpilledToStack)
     RP->addReserved(SpillReg);
   if (IsEntry)
-    generateEntryInitialization(InstrGenCtx, SpilledToMem);
+    generateEntryInitialization(InstrGenCtx, SpilledToMem, CanReadRAABI);
 
   bool StaticStack = ProgCtx.getConfig().StaticStack;
   if (StaticStack) {
@@ -513,6 +518,8 @@ bool PrologueEpilogueInsertion::insertEpilogue(
 
   auto &&[MBB, Ins] = findPlaceForEpilogue(MF);
   InstructionGenerationContext InstrGenCtx{*MBB, Ins, SGCtx};
+  bool CanWriteRAABI = !ProgCtx.getRegisterPoolView().isReserved(
+      SnippyTgt.getReturnAddress(), AccessMaskBit::SupportW);
   auto RP = InstrGenCtx.pushRegPool();
   // Forbid spilled registers to be potentially used as scratch registers
   // for address forming.
@@ -530,7 +537,7 @@ bool PrologueEpilogueInsertion::insertEpilogue(
   });
 
   if (IsExit && !ProgCtx.getConfig().StaticStack)
-    generateExitTermination(InstrGenCtx, *RP);
+    generateExitTermination(InstrGenCtx, *RP, CanWriteRAABI);
 
   if (IsExit && !SpilledToMem.empty()) {
     // Reload order is indifferent when loading from memory.
@@ -583,7 +590,10 @@ bool PrologueEpilogueInsertion::runOnMachineFunction(MachineFunction &MF) {
   auto SpilledToStack = getSpilledRegs(MF);
   // When we have compiled stack, we spill caller-saved registers before calls.
   if (SGCtx.getProgramContext().getConfig().StaticStack)
-    SpilledToStack = leaveOnlyCalleeSaved(MF, SpilledToStack);
+    leaveOnlyCalleeSaved(MF, SpilledToStack);
+  // Ignore function-local SMC reservations when filtering spills.
+  const auto &RP = SGCtx.getProgramContext().getRegisterPoolView();
+  RP.dropReservedRegisters(SpilledToStack, AccessMaskBit::SupportRW);
   auto SpilledToMem = SGCtx.getConfig().ProgramCfg.getRegsSpilledToMem();
   auto PrologueInserted = insertPrologue(MF, SpilledToStack, SpilledToMem);
   auto EpilogueInserted = insertEpilogue(MF, SpilledToStack, SpilledToMem);

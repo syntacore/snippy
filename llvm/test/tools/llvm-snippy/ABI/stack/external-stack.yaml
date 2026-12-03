@@ -29,7 +29,7 @@ histogram:
     - [DIV, 1.0]
     - [ADD, 1.0]
 
-# CHECK-NOT: $x2
+# CHECK-NOT: $x2{{([^0-9]|$)}}
 # CHECK: $x2 = ADDI $x2, -16
 # CHECK-NEXT: SD $x1, $x2, 0
 

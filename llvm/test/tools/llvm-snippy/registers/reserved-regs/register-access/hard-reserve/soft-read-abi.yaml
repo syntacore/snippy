@@ -1,0 +1,28 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: SR allows primary writes and ABI save/restore, but not primary reads.
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  num-instrs: 1000
+  dump-mf: on
+  honor-target-abi: on
+
+include:
+  - ../../../../ABI/calls/Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADDI, 1.0]
+
+register-reservation:
+  - X18: [SR]
+
+# CHECK-NOT: ADDI $x18,
+# CHECK: SD $x18, $x2, 0
+# CHECK-NOT: ADDI $x18,
+# CHECK: $x18 = ADDI
+# CHECK-NOT: ADDI $x18,
+# CHECK: $x18 = LD $x2, 0
+# CHECK-NOT: ADDI $x18,

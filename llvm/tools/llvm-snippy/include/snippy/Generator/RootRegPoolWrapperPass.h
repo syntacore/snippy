@@ -40,7 +40,7 @@ public:
         getAnalysis<GeneratorContextWrapper>().getContext().getProgramContext();
     auto &State = PC.getLLVMState();
     return RegPoolWrapper(RegPoolWrapper::CreateRoot{}, State.getSnippyTarget(),
-                          State.getRegInfo(), PC.RegPoolsStorage);
+                          State.getRegInfo(), PC.RegPoolsStorage->Pools);
   }
 };
 

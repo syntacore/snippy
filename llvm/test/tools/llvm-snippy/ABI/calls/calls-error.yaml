@@ -58,5 +58,7 @@ histogram:
 # NOSTACK: error: Cannot generate requested call instructions: layout allows calls with depth>=1 but stack space is not provided.
 # ZERO-LAYER: error: Invalid number of function layers: expected >=1
 # ZERO-FUN: error: Invalid number of functions: expected >=1
-# RA-RES: error: Cannot generate requested call instructions: return address register is explicitly reserved.
+# RA-RES: error: Cannot generate requested call instructions:
+# RA-RES-SAME: return address register X1 is reserved for primary reads
+# RA-RES-SAME: and writes.
 # ALL: error: when -num-instrs=all is specified, calls are not supported

@@ -1,0 +1,26 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: Check that without -honor-target-abi, calls can use another register instead of X1.
+
+# RUN: llvm-snippy %s |& FileCheck %s
+# RUN: not llvm-snippy %s -honor-target-abi |& FileCheck %s --check-prefix=ERR
+
+options:
+  mtriple: riscv64
+  num-instrs: 1000
+  dump-mf: on
+  function-number: 2
+
+include:
+  - ../../../../ABI/calls/Inputs/sections-with-stack.yaml
+
+histogram:
+    - [ADD, 1.0]
+    - [JAL, 1.0]
+
+register-reservation:
+  - X1: [RW]
+
+# CHECK-NOT: $x1{{[^0-9]|$}}
+
+# ERR: error: Cannot generate requested call instructions: return address register X1 is reserved for reads and writes.

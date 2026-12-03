@@ -62,12 +62,8 @@ histogram:
 # CHECK-NEXT: SD $x26, $x4, 0
 # CHECK-NEXT: $x4 = ADDI $x4, -16
 # CHECK-NEXT: SD $x27, $x4, 0
-# CHECK-NEXT: $x4 = ADDI $x4, -16
-# CHECK-NEXT: SD $x2, $x4, 0
 
-# CHECK: $x2 = LD $x4, 0
-# CHECK-NEXT: $x4 = ADDI $x4, 16
-# CHECK-NEXT: $x27 = LD $x4, 0
+# CHECK: $x27 = LD $x4, 0
 # CHECK-NEXT: $x4 = ADDI $x4, 16
 # CHECK-NEXT: $x26 = LD $x4, 0
 # CHECK-NEXT: $x4 = ADDI $x4, 16

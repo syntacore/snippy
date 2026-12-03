@@ -1,0 +1,32 @@
+# REQUIRES: riscv-snippy-model-None
+
+# COM: External calls in ABI mode cannot use a replacement return address register.
+
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  honor-target-abi: on
+  num-instrs: 32
+
+include:
+  - Inputs/sections-with-stack.yaml
+
+call-graph:
+  entry-point: SnippyFunction
+  function-list:
+    - name: SnippyFunction
+      callees: [myfunc]
+    - name: myfunc
+      external: true
+
+register-reservation:
+  - X1: [RW]
+
+histogram:
+  - [ADDI, 1.0]
+  - [JAL, 1.0]
+
+# CHECK: error: Incompatible options: --honor-target-abi requires the ABI return
+# CHECK-SAME: address for external calls,
+# CHECK-SAME: but register X1 is reserved for reads and writes.
