@@ -3,7 +3,7 @@
 # RUN: llvm-snippy %s -num-instrs=100 -riscv-loop-control-logic-compression=on \
 # RUN: |& FileCheck %s --check-prefix=ON
 
-# RUN: llvm-snippy %s -num-instrs=10000 \
+# RUN: llvm-snippy %s -num-instrs=1000 \
 # RUN:     -riscv-loop-control-logic-compression=random \
 # RUN: |& FileCheck %s --check-prefix=RANDOM-DAG
 

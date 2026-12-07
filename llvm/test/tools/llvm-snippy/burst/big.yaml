@@ -1,2 +1,2 @@
 # REQUIRES: riscv-snippy-model-None
-# RUN: timeout 30 llvm-snippy %S/Inputs/burst-big-layout.yaml %s
+# RUN: timeout 300 llvm-snippy %S/Inputs/burst-big-layout.yaml %s

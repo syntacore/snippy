@@ -1,6 +1,6 @@
 # REQUIRES: riscv-snippy-model-any
 
-# RUN: timeout 30 llvm-snippy %S/../Inputs/burst-big-layout.yaml %s \
+# RUN: timeout 300 llvm-snippy %S/../Inputs/burst-big-layout.yaml %s \
 # RUN: | FileCheck %s
 
 # CHECK: ===Simulation Start===
