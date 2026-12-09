@@ -755,8 +755,8 @@ static MachineOperand pregenerateOneOperand(
       if (SnippyTgt.isPhysRegClass(OperandRegClassID, RegInfo))
         Reg = SnippyTgt.getFirstPhysReg(Reg, RegInfo);
     } else {
-      auto RegClass = SnippyTgt.getRegClass(InstrGenCtx, OperandRegClassID,
-                                            OpIndex, InstrDesc, RegInfo);
+      const auto &RegClass = SnippyTgt.getRegClass(
+          InstrGenCtx, OperandRegClassID, OpIndex, InstrDesc, RegInfo);
       SmallVector<Register> Exclude;
       SmallVector<Register> Include;
       SnippyTgt.excludeRegsForOperand(InstrGenCtx, RegClass, InstrDesc, OpIndex,
@@ -796,7 +796,7 @@ static MachineOperand pregenerateOneOperand(
       SnippyTgt.excludeFromMemRegsForInstr(InstrDesc, RegInfo, Exclude,
                                            AccessAddress, &Cfg);
 
-      auto RegClass = RegInfo.getRegClass(OperandRegClassID);
+      const auto &RegClass = RegInfo.getRegClass(OperandRegClassID);
       auto ExpectedReg = RegGen.generate(RegClass, OperandRegClassID, RegInfo,
                                          RP, MBB, SnippyTgt, Exclude);
       if (auto Err = ExpectedReg.takeError())

@@ -278,7 +278,7 @@ void selectNonMemoryOperands(
     bool IsDst = Idx < InstrDesc.getNumDefs();
     const auto &OpInfo = Operands[Idx];
     auto OperandRegClassID = OpInfo.RegClass;
-    auto RegClass =
+    const auto &RegClass =
         Tgt.getRegClass(InstrGenCtx, OperandRegClassID, Idx, InstrDesc, RI);
     AccessMaskBit Mask =
         IsDst ? AccessMaskBit::PrimaryW : AccessMaskBit::PrimaryR;
