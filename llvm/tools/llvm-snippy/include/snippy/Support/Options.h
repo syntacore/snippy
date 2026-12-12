@@ -38,6 +38,7 @@ class CommandOptionBase {
   // allocations.
   StringRef Name;
   bool Specified = false;
+  bool RequiresModel = false;
 
 public:
   CommandOptionBase(StringRef Key) : Name(Key) {}
@@ -47,6 +48,9 @@ public:
   void markAsSpecified() { Specified = true; }
 
   bool isSpecified() const { return Specified; }
+
+  void markAsModelDependent() { RequiresModel = true; }
+  bool isModelDependent() const { return RequiresModel; }
 
   StringRef getName() const { return Name; }
 
@@ -170,6 +174,17 @@ private:
     return static_cast<CommandOption<T> &>(*Found->second).Val;
   }
 };
+
+/// Modifier for options that require model support whenever explicitly supplied.
+struct ModelDependentModifier {
+  template <typename Opt> void apply(Opt &O) const {
+    OptionsStorage::instance().get(O.ArgStr).markAsModelDependent();
+  }
+};
+inline constexpr ModelDependentModifier ModelDependent;
+
+/// Diagnose explicitly supplied model-only options in generation-only builds.
+void checkModelDependentOptions();
 
 /// \class opt
 /// \brief cl::opt wrapper

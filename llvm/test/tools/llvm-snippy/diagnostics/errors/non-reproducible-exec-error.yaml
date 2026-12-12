@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # COM: llvm-snippy is not used directly, because substitutions here will
 # COM: mess up default options.
 
@@ -25,5 +26,4 @@ histogram:
 # CHECK: error: (non-reproducible-execution) Execution on model without
 # CHECK-SAME: "init-regs-in-elf" option enabled
 # CHECK-SAME: Enable explicit register initialization
-
 

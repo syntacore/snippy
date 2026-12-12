@@ -1,7 +1,6 @@
-# RUN: llvm-snippy %s |& FileCheck %s
+# RUN: llvm-snippy %s %if snippy-rvmi %{ --trace-log=/dev/null %} |& FileCheck %s
 
 options:
-  trace-log: "/dev/null"
   mtriple: riscv64
   num-instrs: 3
   init-regs-in-elf: true

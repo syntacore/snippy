@@ -193,7 +193,7 @@ static snippy::opt<bool> InitFRegsFromMemory(
     cl::cat(SnippyRISCVOptions));
 
 static snippy::opt<bool>
-    SelfcheckRVV("enable-selfcheck-rvv",
+    SelfcheckRVV("enable-selfcheck-rvv", snippy::ModelDependent,
                  cl::desc("turning on selfcheck for rvv instructions"),
                  cl::Hidden, cl::init(false));
 

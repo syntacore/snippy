@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # REQUIRES: riscv-rvv
 
 # RUN: not llvm-snippy %s |& FileCheck %s --check-prefix=UNALIGNED_VMA

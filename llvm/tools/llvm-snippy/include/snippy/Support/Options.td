@@ -49,6 +49,7 @@ class Option<string name, OptionKind kind, OptionType type> {
   OptionGroup Group = ?;
   Option Alias = ?;
   bit Hidden = false;
+  bit ModelDependent = false;
   string Description = ?;
   string ValueDescription = ?;
   code DefaultValue = ?;
@@ -88,6 +89,7 @@ class ValueDescription<string description> {
 }
 
 class Hidden { bit Hidden = true; }
+class ModelDependent { bit ModelDependent = true; }
 
 class DefaultValue<code defaultvalue> { string DefaultValue = defaultvalue; }
 

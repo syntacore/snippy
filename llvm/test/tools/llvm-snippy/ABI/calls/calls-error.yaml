@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # RUN: split-file %s %t
 # RUN: not llvm-snippy %t/no-stack.yaml -mtriple=riscv64 -function-number=20 -function-layers=5 -num-instrs=100 \
 # RUN: --dump-mf -num-instr-ancil=50 -model-plugin=NONEXISTENT |& FileCheck %s --check-prefix=NOSTACK

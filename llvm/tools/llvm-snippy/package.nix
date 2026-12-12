@@ -9,12 +9,14 @@
   ruby,
   sphinx,
   lit,
-  rvmi,
-  riscv-isa-sim,
-  whisper,
+  withRVMI ? true,
+  rvmi ? null,
+  riscv-isa-sim ? null,
+  whisper ? null,
   versionCheckHook,
 }:
 
+assert withRVMI -> rvmi != null && riscv-isa-sim != null && whisper != null;
 stdenv.mkDerivation (finalAttrs: {
   pname = "llvm-snippy";
   version = "3.2.0";
@@ -61,11 +63,13 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "LLVM_ENABLE_ASSERTIONS" true)
     (lib.cmakeFeature "LLVM_TARGETS_TO_BUILD" "RISCV;AArch64;X86")
     (lib.cmakeBool "LLVM_BUILD_SNIPPY" true)
+    (lib.cmakeFeature "LLVM_SNIPPY_RVMI" (if withRVMI then "ON" else "OFF"))
     (lib.cmakeBool "LLVM_ENABLE_SPHINX" true)
     (lib.cmakeBool "LLVM_INCLUDE_BENCHMARKS" false)
     (lib.cmakeBool "LLVM_INCLUDE_EXAMPLES" false)
     (lib.cmakeBool "LLVM_INCLUDE_RUNTIMES" false)
     (lib.cmakeBool "LLVM_INCLUDE_DOCS" false)
+  ] ++ lib.optionals withRVMI [
     (lib.cmakeFeature "RISCVModelSpike_DIR" "${lib.getLib riscv-isa-sim}/lib")
     (lib.cmakeFeature "RISCVModelWhisper_DIR" "${lib.getLib whisper}/lib")
   ];
@@ -85,7 +89,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   strictDeps = true;
 
-  buildInputs = [
+  buildInputs = lib.optionals withRVMI [
     rvmi
     riscv-isa-sim
     whisper
@@ -113,6 +117,7 @@ stdenv.mkDerivation (finalAttrs: {
 
     mkdir -p $doc
     cp -r ./tools/llvm-snippy/docs/{html,latex} $doc/
+  '' + lib.optionalString withRVMI ''
     ln -s ${lib.getLib riscv-isa-sim}/lib/libRISCVModel.so $out/bin/riscv-spike-plugin.so
     ln -s ${lib.getLib whisper}/lib/libRISCVModel.so $out/bin/riscv-whisper-plugin.so
   '';

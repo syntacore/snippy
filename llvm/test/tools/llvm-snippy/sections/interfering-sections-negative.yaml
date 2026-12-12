@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # RUN: not llvm-snippy %s |& FileCheck %s
 
 # CHECK: error: Incorrect list of sections: section 2 and section selfcheck are interfering

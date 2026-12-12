@@ -13,6 +13,7 @@
 
 #include "lib/FlowGenerator.h"
 
+#include "snippy/Config/BuildConfig.h"
 #include "snippy/Config/Config.h"
 #include "snippy/Generator/MemoryManager.h"
 #include "snippy/GeneratorUtils/LLVMState.h"
@@ -235,6 +236,12 @@ static void printNoLayoutHint(LLVMContext &Ctx, const DebugOptions &Opts) {
 void generateMain() {
   initializeLLVMAll();
   readSnippyOptionsIfNeeded();
+  checkModelDependentOptions();
+#if !LLVM_SNIPPY_HAS_RVMI
+  if (copyOptionsToModelOptions().ModelPluginFile.value() != "None")
+    snippy::fatal("Option '--model-plugin' requires model support; llvm-snippy "
+                  "was built without RVMI (use '--model-plugin=None')");
+#endif
   auto ProgramOpts = copyOptionsToProgramOptions();
   auto ExpectedState = LLVMState::create(getSelectedTargetInfo(ProgramOpts));
   if (!ExpectedState)

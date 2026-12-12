@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # RUN: not llvm-snippy %s |& FileCheck %s
 
 options:

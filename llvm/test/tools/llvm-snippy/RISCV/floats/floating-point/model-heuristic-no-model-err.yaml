@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # REQUIRES: riscv-snippy-model-None
 # RUN: not llvm-snippy %s \
 # RUN: |& FileCheck %s

@@ -43,6 +43,7 @@ add_subdirectory(Target)
 set(snippy_sources
   ${snippy_init_gtest_env}
   Support.cpp
+  Options.cpp
   ImmediateHistogram.cpp
   MemoryAccessRange.cpp
   MemoryAccessAddresses.cpp

@@ -132,6 +132,9 @@ class SnippyOptionsEmitter {
     if (R.getValueAsBit("Hidden"))
       OS << ", cl::Hidden";
 
+    if (R.getValueAsBit("ModelDependent"))
+      OS << ", snippy::ModelDependent";
+
     if (R.getValueAsBit("ValueOptional"))
       OS << ", cl::ValueOptional";
 

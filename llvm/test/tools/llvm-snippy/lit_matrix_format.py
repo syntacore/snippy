@@ -66,7 +66,7 @@ class MatrixShTest(lit.formats.ShTest):
         self.seeds_per_model = seeds_per_model or {}
         # Concrete simulator models (everything but the ''/None aliases)
         self.models = [key for key in self.seeds_per_model
-                       if key not in ('', NO_MODEL)]
+                       if key not in ('', NO_MODEL) and simulators_allowed]
         # Models that can run callback-requiring tests; when unspecified,
         # assume every model supports callbacks
         self.models_with_callbacks = (
@@ -166,6 +166,10 @@ class MatrixShTest(lit.formats.ShTest):
         if annotation.kind == KIND_NONE:
             return self._configs(NO_MODEL, self._seeds(NO_MODEL))
         if annotation.kind == KIND_SPECIFIC:
+            if annotation.model not in self.models:
+                return lit.Test.Result(
+                    lit.Test.UNSUPPORTED,
+                    f"Model '{annotation.model}' is unavailable")
             if (requires_callbacks
                     and annotation.model not in self.models_with_callbacks):
                 return lit.Test.Result(
@@ -297,7 +301,7 @@ class MatrixShTest(lit.formats.ShTest):
         if not flat_script:
             return lit.Test.Result(
                 lit.Test.UNSUPPORTED,
-                "Test requires sim X but snippy-seeds-num-X is set to 0")
+                "No available model/seed configurations for this test")
         flat_script = lit.TestRunner.applySubstitutions(
             flat_script, substitutions, conditions,
             recursion_limit=test.config.recursiveExpansionLimit)

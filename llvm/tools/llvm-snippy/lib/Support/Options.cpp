@@ -7,13 +7,34 @@
 //===----------------------------------------------------------------------===//
 
 #include "snippy/Support/Options.h"
+#include "snippy/Config/BuildConfig.h"
 #include "snippy/Support/DiagnosticInfo.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/Regex.h"
 
 namespace llvm {
 using namespace snippy;
+
+void snippy::checkModelDependentOptions() {
+#if !LLVM_SNIPPY_HAS_RVMI
+  std::vector<StringRef> Names;
+  for (const auto &[Key, Option] : OptionsStorage::instance())
+    if (Option->isSpecified() && Option->isModelDependent())
+      Names.push_back(Option->getName());
+  llvm::sort(Names);
+  Names.erase(std::unique(Names.begin(), Names.end()), Names.end());
+  if (Names.empty())
+    return;
+  std::string Message;
+  raw_string_ostream OS(Message);
+  OS << "Options require model support; llvm-snippy was built without RVMI:";
+  for (auto Name : Names)
+    OS << " --" << Name;
+  snippy::fatal(Message);
+#endif
+}
 
 void yaml::MappingTraits<OptionsMappingWrapper>::mapping(
     yaml::IO &IO, OptionsMappingWrapper &) {

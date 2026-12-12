@@ -13,6 +13,7 @@
 #include "snippy/Config/BurstGram.h"
 #include "snippy/Config/CallGraphLayout.h"
 #include "snippy/Config/Config.h"
+#include "snippy/Config/BuildConfig.h"
 #include "snippy/Config/FunctionDescriptions.h"
 #include "snippy/Config/ImmediateHistogram.h"
 #include "snippy/Config/MemInitializationMode.h"
@@ -1583,6 +1584,15 @@ Expected<Config> Config::create(IncludePreprocessor &IPP, RegPoolWrapper &RP,
 
   if (DiagCtx.ExtraError)
     return std::move(DiagCtx.ExtraError);
+
+#if !LLVM_SNIPPY_HAS_RVMI
+  if (Cfg.getTrackCfg().Selfcheck)
+    snippy::fatal("Selfcheck requires model support; llvm-snippy was built "
+                  "without RVMI");
+  if (Cfg.CommonPolicyCfg->FPUConfig.needsModel())
+    snippy::fatal("Model-dependent FPU settings require model support; "
+                  "llvm-snippy was built without RVMI");
+#endif
 
   auto MemInitOpts = copyOptionsToMemInitOptions();
   normalizeProgramLevelOptions(Cfg, State, RP, OpCC, Seed,

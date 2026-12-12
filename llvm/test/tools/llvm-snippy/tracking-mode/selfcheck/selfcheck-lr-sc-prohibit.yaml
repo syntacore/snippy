@@ -1,3 +1,4 @@
+# REQUIRES: snippy-rvmi
 # RUN: not llvm-snippy %s |& FileCheck %s
 
 # CHECK: error: selfcheck / backtrack / address-value-hazards execution with both LR/SC is prohibited

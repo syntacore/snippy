@@ -1,4 +1,4 @@
-# RUN: llvm-snippy %s --trace-log %t.log
+# RUN: llvm-snippy %s %if snippy-rvmi %{ --trace-log %t.log %}
 
 options:
   mtriple: riscv64

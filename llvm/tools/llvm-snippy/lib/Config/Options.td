@@ -110,12 +110,12 @@ let Group = ModelOptionsCategory in {
         DefaultValue<"None">;
 
   def CoSimModelPluginFilesList
-      : CommaSeparatedList<"cosim-model-plugins", StringType>,
+      : CommaSeparatedList<"cosim-model-plugins", StringType>, ModelDependent,
         Description<"Comma separated list of hardware model plugins to use for "
                     "co-simulation">;
 
   def ModelLogPath
-      : StringOption<"trace-log">,
+      : StringOption<"trace-log">, ModelDependent,
         Description<"execution log file. Execution logs are written to the "
                     "standard output if not specified">,
         ValueDescription<"filename">,
@@ -123,11 +123,12 @@ let Group = ModelOptionsCategory in {
 
 
   def TraceSNTFPath
-      : StringOption<"trace-SNTF">,
+      : StringOption<"trace-SNTF">, ModelDependent,
         Description<"The file to save model trace in Snippy Trace Format">,
         ValueDescription<"filename">;
 
   def LastPC : IntegerOption<"trace-end-pc", "ProgramCounterType">,
+                ModelDependent,
                Description<"The value to be printer in the \'Next PC\' field "
                            "of the last line of the trace dump in SNTF format">,
                DefaultValue<"0">;
@@ -189,7 +190,7 @@ let Group = RegInitOptionsCategory in {
   }
 
   def DumpResultingRegisters
-      : StringOption<"dump-registers-yaml">,
+      : StringOption<"dump-registers-yaml">, ModelDependent,
         Description<"Request dump of the file register file state">,
         ValueDescription<"filename">,
         DefaultValue<"none"> {
@@ -247,11 +248,11 @@ let Group = InstrGenOptionsCategory in {
                     "generating chained execution routine">;
 
   def Backtrack
-      : Flag<"backtrack">,
+      : Flag<"backtrack">, ModelDependent,
         Description<"Enable backtracking facilities so as not to generate "
                     "errorneous code (e.g. division by zero)">;
 
-  def Selfcheck : StringOption<"selfcheck">,
+  def Selfcheck : StringOption<"selfcheck">, ModelDependent,
                   Description<"Enable full or partial selfcheck with step N "
                               "(means each N instructions)">,
                   ValueDescription<"N">,
@@ -264,12 +265,13 @@ let Group = InstrGenOptionsCategory in {
         Description<"Enables verification of generated machine instructions">;
 
   def AddressVHOpt : Flag<"enable-address-value-hazards">,
+                      ModelDependent,
                      Description<"Form address values based on dynamic "
                                  "register values (requires backtracking)">;
 
   def SelfcheckRefValueStorage
       : EnumOption<"selfcheck-ref-value-storage",
-                   "SelfcheckMode">,
+                   "SelfcheckMode">, ModelDependent,
         Description<"Option to define how to get reference selfcheck values">,
         DefaultValue<"SelfcheckMode::Code"> {
 

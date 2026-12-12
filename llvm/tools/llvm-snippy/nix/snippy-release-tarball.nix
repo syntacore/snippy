@@ -18,7 +18,7 @@ let
         ];
       }
       ''
-        shopt -s extglob
+        shopt -s extglob nullglob
 
         mkdir $out
         cd $out

@@ -11,6 +11,7 @@ in
   stdenvAttrPath ? "stdenv",
   getStdenv ? pkgs: lib.getAttrFromPath (lib.splitString "." stdenvAttrPath) pkgs,
   withCCache ? false,
+  withRVMI ? true,
 }:
 
 let
@@ -58,7 +59,7 @@ let
             otherSplices = lib.renameCrossIndexTo "self" (
               lib.mapCrossIndex (pkgs': (mkScopeFor pkgs')) (lib.renameCrossIndexFrom "pkgs" pkgs)
             );
-            f = self: import ./nix/components.nix { inherit sources lib self; };
+            f = self: import ./nix/components.nix { inherit sources lib self withRVMI; };
           };
     in
     scope;

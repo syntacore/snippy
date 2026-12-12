@@ -3,7 +3,7 @@
 # COM: addressing corner cases (wide indices, small addresses e.t.c.) does not error
 # COM: out during execution.
 # REQUIRES: riscv-rvv
-# RUN: llvm-snippy %s
+# RUN: llvm-snippy %s %if snippy-rvmi %{ --trace-log=/dev/null %}
 options:
   mtriple: riscv64
   mattr: +v
@@ -11,7 +11,6 @@ options:
   verify-mi: true
   riscv-disallow-intersecting-mem-accesses: ".*"
   riscv-disable-misaligned-access: all
-  trace-log: /dev/null
 sections:
   - name: 1
     VMA: 0x80000000

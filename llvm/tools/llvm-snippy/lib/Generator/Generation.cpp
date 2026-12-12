@@ -83,7 +83,7 @@ static snippy::opt<bool>
                                          "where it's safe to mutate snippet"),
                                 cl::Hidden, cl::init(false));
 static snippy::opt<unsigned>
-    BTThreshold("bt-threshold",
+    BTThreshold("bt-threshold", snippy::ModelDependent,
                 cl::desc("the maximal number of back-tracking events"),
                 cl::Hidden, cl::init(10000));
 

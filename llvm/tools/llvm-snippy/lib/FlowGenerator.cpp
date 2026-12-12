@@ -67,7 +67,7 @@ namespace snippy {
 extern cl::OptionCategory Options;
 
 static snippy::opt<bool> SelfcheckMem(
-    "selfcheck-mem",
+    "selfcheck-mem", snippy::ModelDependent,
     cl::desc("check a memory state after execution in selfcheck mode"),
     cl::Hidden, cl::init(true));
 
@@ -78,7 +78,8 @@ static snippy::opt<snippy::GeneratorResult::Type>
                cl::cat(Options));
 
 static snippy::opt_list<std::string>
-    DumpMemorySection("dump-memory-section", cl::CommaSeparated,
+    DumpMemorySection("dump-memory-section", snippy::ModelDependent,
+                      cl::CommaSeparated,
                       cl::desc("Dump listed memory sections"
                                "after interpretation. "
                                "If {rw} specified, "
@@ -88,7 +89,7 @@ static snippy::opt_list<std::string>
                       cl::cat(Options));
 
 static snippy::opt<std::string>
-    MemorySectionFile("memory-section-file",
+    MemorySectionFile("memory-section-file", snippy::ModelDependent,
                       cl::desc("file to dump specified section"),
                       cl::cat(Options), cl::init("mem_state.bin"));
 

@@ -19,11 +19,12 @@ To build LLVM-snippy you need the following tools:
 - Python >= 3.8
 - ccache (optional but recommended; disable with `-DLLVM_CCACHE_BUILD=OFF`)
 - Sphinx (optional; disable with `-DLLVM_ENABLE_SPHINX=OFF`)
-- [RVMI](https://github.com/LLVM-Snippy/rvmi) – RISC‑V Model Interface library
-- [riscv-isa-sim](https://github.com/LLVM-Snippy/riscv-isa-sim) – Spike RISC‑V ISA simulator (LLVM‑snippy fork)
+- [RVMI](https://github.com/LLVM-Snippy/rvmi) – RISC‑V Model Interface library (optional)
+- [riscv-isa-sim](https://github.com/LLVM-Snippy/riscv-isa-sim) – Spike RISC‑V ISA simulator (LLVM‑snippy fork, optional)
+- [Whisper](https://github.com/LLVM-Snippy/whisper) – RISC‑V simulator (optional)
 
-The last two dependencies are provided as part of the LLVM‑snippy Nix expressions and can be built automatically.
-If you prefer a fully manual CMake build, you must build them separately and pass the appropriate paths to CMake (see instructions below).
+The model dependencies are provided as part of the LLVM‑snippy Nix expressions and can be built automatically.
+For a manual build with model support, build them separately and pass the appropriate paths to CMake (see instructions below).
 
 ### Build using Nix (recommended)
 
@@ -34,6 +35,26 @@ nix-build llvm/tools/llvm-snippy -A llvm-snippy
 ```
 
 This command builds LLVM‑snippy together with all required dependencies (RVMI, riscv‑isa‑sim, etc.) and places the result in the Nix store. A symlink `result` will be created in the current directory pointing to the build output.
+
+For a generation-only build without RVMI, Spike, or Whisper:
+
+```bash
+nix-build llvm/tools/llvm-snippy -A llvm-snippy --arg withRVMI false
+nix-shell llvm/tools/llvm-snippy/shell.nix --arg withRVMI false
+```
+
+Manual CMake builds accept `-DLLVM_SNIPPY_RVMI=AUTO|ON|OFF`:
+`AUTO` (the default) enables model support when RVMI is found via pkg-config;
+`ON` requires it; `OFF` disables it even when installed. Enabled builds also
+require the Spike and Whisper plugin directories described below. Disabled
+builds do not require those directories.
+
+Generation-only builds retain the same options and accept `-model-plugin=None`
+(also the default). Explicitly supplied model-only options report an error,
+including when supplied in YAML or with a disabled/default value. Selecting a
+real model, selfcheck, backtracking, dynamic address-value hazards, or
+model-dependent FPU behavior requires an RVMI-enabled build. Generation tests
+remain enabled; model-dependent tests are automatically marked unsupported.
 
 ### Developer build with CMake (manual)
 

@@ -5,6 +5,29 @@ if (NOT LLVM_BUILD_SNIPPY)
 endif()
 message(STATUS "Enable llvm-snippy")
 
+set(LLVM_SNIPPY_RVMI "AUTO" CACHE STRING "RVMI support: AUTO, ON, or OFF")
+set_property(CACHE LLVM_SNIPPY_RVMI PROPERTY STRINGS AUTO ON OFF)
+if(NOT LLVM_SNIPPY_RVMI MATCHES "^(AUTO|ON|OFF)$")
+  message(FATAL_ERROR "LLVM_SNIPPY_RVMI must be AUTO, ON, or OFF")
+endif()
+set(LLVM_SNIPPY_HAS_RVMI OFF CACHE INTERNAL "Snippy RVMI capability" FORCE)
+if(NOT LLVM_SNIPPY_RVMI STREQUAL "OFF" AND LLVM_TARGETS_TO_BUILD MATCHES "RISCV")
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(rvmi QUIET IMPORTED_TARGET rvmi)
+    if(rvmi_FOUND)
+      set(LLVM_SNIPPY_HAS_RVMI ON CACHE INTERNAL "Snippy RVMI capability" FORCE)
+    endif()
+  endif()
+endif()
+if(LLVM_SNIPPY_RVMI STREQUAL "ON" AND NOT LLVM_SNIPPY_HAS_RVMI)
+  message(FATAL_ERROR "RVMI support requires the RISCV target and the rvmi pkg-config package")
+endif()
+message(STATUS "Snippy RVMI support: ${LLVM_SNIPPY_HAS_RVMI}")
+configure_file(include/snippy/Config/BuildConfig.h.in
+  ${CMAKE_CURRENT_BINARY_DIR}/include/snippy/Config/BuildConfig.h)
+include_directories(${CMAKE_CURRENT_BINARY_DIR}/include)
+
 set(SNIPPY_VERSION "3.2.0")
 function(get_snippy_version path version)
   set(snippy_version_json_file "${path}/version.json")
@@ -74,7 +97,9 @@ set(LLVM_LINK_COMPONENTS
   )
 
 set(LLVMSnippyDeps intrinsics_gen)
-list(APPEND LLVMSnippyDeps llvm-snippy-plugins)
+if(LLVM_SNIPPY_HAS_RVMI)
+  list(APPEND LLVMSnippyDeps llvm-snippy-plugins)
+endif()
 add_llvm_tool(llvm-snippy
   DISABLE_LLVM_LINK_LLVM_DYLIB
   llvm-snippy.cpp
@@ -107,8 +132,10 @@ target_link_libraries(llvm-snippy PRIVATE
   LLVMSnippyOptionCategory
   )
 
-include(cmake/SnippyPlugins.cmake)
-add_dependencies(llvm-snippy llvm-snippy-plugins)
+if(LLVM_SNIPPY_HAS_RVMI)
+  include(cmake/SnippyPlugins.cmake)
+  add_dependencies(llvm-snippy llvm-snippy-plugins)
+endif()
 
 set(LLVM_SNIPPY_TARGETS_LIST ${LLVM_SNIPPY_TARGETS})
 separate_arguments(LLVM_SNIPPY_TARGETS_LIST)
@@ -156,4 +183,3 @@ install(FILES $<TARGET_FILE:lld>
           DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/examples
           COMPONENT llvm-snippy
           )
-

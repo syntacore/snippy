@@ -28,7 +28,7 @@ namespace snippy {
 extern cl::OptionCategory Options;
 
 static snippy::opt<bool> SelfcheckGV(
-    "selfcheck-gv",
+    "selfcheck-gv", snippy::ModelDependent,
     cl::desc("add selfcheck section properties such as VMA, size and stride as "
              "a global constants with an external linkage"),
     cl::Hidden, cl::init(false));

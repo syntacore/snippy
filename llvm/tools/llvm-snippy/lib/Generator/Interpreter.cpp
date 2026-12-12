@@ -42,7 +42,7 @@ namespace snippy {
 extern cl::OptionCategory Options;
 
 static snippy::opt<bool>
-    DumpAsASCII("dump-memory-as-ascii",
+    DumpAsASCII("dump-memory-as-ascii", snippy::ModelDependent,
                 cl::desc("Memory dump will be in ASCII format"),
                 cl::init(false));
 

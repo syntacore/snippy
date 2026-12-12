@@ -1,5 +1,7 @@
 @LIT_SITE_CFG_IN_HEADER@
 
+config.llvm_snippy_has_rvmi = @LLVM_SNIPPY_HAS_RVMI@
+
 import sys
 
 config.host_triple = "@LLVM_HOST_TRIPLE@"

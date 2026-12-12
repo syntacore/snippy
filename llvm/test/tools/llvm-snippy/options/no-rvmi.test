@@ -1,0 +1,68 @@
+# REQUIRES: skip-snippy-model-mixin
+# UNSUPPORTED: snippy-rvmi
+# RUN: split-file %s %t.inputs
+# RUN: llvm-snippy %t.inputs/generate.yaml -model-plugin=None -o %t.generate
+# RUN: test -s %t.generate.elf
+# RUN: llvm-snippy -help-hidden | FileCheck %s --check-prefix=HELP
+# RUN: not llvm-snippy -backtrack=false -selfcheck-mem=false -dump-memory-section=rw 2>&1 | FileCheck %s --check-prefix=OPTIONS
+# RUN: not llvm-snippy %t.inputs/options.yaml 2>&1 | FileCheck %s --check-prefix=OPTIONS
+# RUN: not llvm-snippy -model-plugin=spike 2>&1 | FileCheck %s --check-prefix=MODEL
+# RUN: not llvm-snippy %t.inputs/model.yaml 2>&1 | FileCheck %s --check-prefix=MODEL
+# RUN: not llvm-snippy %t.inputs/selfcheck.yaml 2>&1 | FileCheck %s --check-prefix=SELFCHECK
+# RUN: not llvm-snippy %S/../RISCV/floats/floating-point/model-heuristic-no-model-err.yaml 2>&1 | FileCheck %s --check-prefix=FPU
+
+# HELP-DAG: --backtrack
+# HELP-DAG: --model-plugin
+# HELP-DAG: --selfcheck-mem
+# OPTIONS: Options require model support; llvm-snippy was built without RVMI: --backtrack --dump-memory-section --selfcheck-mem
+# MODEL: Option '--model-plugin' requires model support; llvm-snippy was built without RVMI
+# SELFCHECK: Selfcheck requires model support; llvm-snippy was built without RVMI
+# FPU: Model-dependent FPU settings require model support; llvm-snippy was built without RVMI
+
+#--- generate.yaml
+options:
+  mtriple: riscv64
+  num-instrs: 10
+  init-regs-in-elf: true
+sections:
+  - name: text
+    VMA: 0x210000
+    LMA: 0x210000
+    SIZE: 0x100000
+    ACCESS: rx
+  - name: data
+    VMA: 0x100000
+    LMA: 0x100000
+    SIZE: 0x100000
+    ACCESS: rw
+histogram:
+  - [ADD, 1.0]
+
+#--- options.yaml
+options:
+  backtrack: false
+  selfcheck-mem: false
+  dump-memory-section: [rw]
+
+#--- model.yaml
+options:
+  model-plugin: spike
+
+#--- selfcheck.yaml
+options:
+  mtriple: riscv64
+sections:
+  - name: text
+    VMA: 0x210000
+    LMA: 0x210000
+    SIZE: 0x100000
+    ACCESS: rx
+  - name: data
+    VMA: 0x100000
+    LMA: 0x100000
+    SIZE: 0x100000
+    ACCESS: rw
+histogram:
+  - [ADD, 1.0]
+selfcheck:
+  mode: code

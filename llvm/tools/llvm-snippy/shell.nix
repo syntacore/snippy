@@ -2,10 +2,11 @@
 
 {
   stdenvAttrPath ? "stdenv",
+  withRVMI ? true,
 }:
 
 let
-  scope = import ./default.nix { inherit stdenvAttrPath; };
+  scope = import ./default.nix { inherit stdenvAttrPath withRVMI; };
   # (sic)
   pkgs = scope.callPackage ({ pkgs }: pkgs) { };
 in

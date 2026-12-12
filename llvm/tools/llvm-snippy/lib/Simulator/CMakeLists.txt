@@ -25,7 +25,8 @@ if (LLVM_TARGETS_TO_BUILD MATCHES "RISCV")
     ${LLVM_MAIN_SRC_DIR}/lib/Target/RISCV
     ${LLVM_BINARY_DIR}/lib/Target/RISCV
   )
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(rvmi REQUIRED IMPORTED_TARGET rvmi)
+endif()
+
+if(LLVM_SNIPPY_HAS_RVMI)
   target_link_libraries(LLVMSnippySimulator PUBLIC PkgConfig::rvmi)
 endif()
