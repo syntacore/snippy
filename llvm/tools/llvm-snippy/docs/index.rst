@@ -21,6 +21,10 @@ machine instructions with randomly selected registers, immediates, and other
 attributes that you configure via `histograms <#histogram>`__ and organize via
 `sections <#sections>`__.
 
+.. only:: builder_html
+
+   See the :doc:`developers` for contribution and test-writing conventions.
+
 .. important::
 
    The examples in this guide are currently for RISC-V only, even for
