@@ -5051,8 +5051,13 @@ public:
       SmallVectorImpl<Register> &Result) const override {
     auto Opcode = InstrDesc.getOpcode();
     assert(PregeneratedOperands.size() == InstrDesc.getNumOperands());
-    assert(InstrDesc.operands()[OpIndex].OperandType ==
-           MCOI::OperandType::OPERAND_REGISTER);
+    // The operand must be a register operand. The RVV mask operand uses the
+    // target-defined OPERAND_VMASK OperandType (it still carries the VMV0
+    // register class), so it is not OPERAND_REGISTER.
+    auto OperandType = InstrDesc.operands()[OpIndex].OperandType;
+    assert((OperandType == MCOI::OperandType::OPERAND_REGISTER ||
+            RC.getID() == RISCV::VMV0RegClassID) &&
+           "Expected a register operand");
     auto &ProgCtx = IGC.ProgCtx;
     auto &State = ProgCtx.getLLVMState();
     const auto &TgtCtx =

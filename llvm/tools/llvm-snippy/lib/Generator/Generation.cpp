@@ -749,7 +749,17 @@ static MachineOperand pregenerateOneOperand(
   auto OpType = Operand.OperandType;
   auto OperandRegClassID = Operand.RegClass;
 
-  if (OpType == MCOI::OperandType::OPERAND_REGISTER) {
+  // An operand that carries a register class and is not a memory operand is a
+  // register operand, even when its target-defined OperandType is not
+  // OPERAND_REGISTER (e.g. the RVV mask operand uses OPERAND_VMASK). Treat it
+  // as a register so that masked RVV instructions select V0/NoRegister instead
+  // of being misrouted into the immediate-generation path.
+  bool IsRegisterOperand =
+      OpType == MCOI::OperandType::OPERAND_REGISTER ||
+      (OperandRegClassID >= 0 &&
+       OpType != MCOI::OperandType::OPERAND_MEMORY);
+
+  if (IsRegisterOperand) {
     assert(OperandRegClassID != -1);
     Register Reg;
     if (Preselected.isTiedTo()) {
