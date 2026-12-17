@@ -26,3 +26,13 @@ foreach n = [3, 7, 9, 11, 13, 15] in {
   let Predicates = [HasStdExtZcmop] in
   def C_MOP_ # n : CMOPInst<!srl(n, 1), "c.mop." # n>, Sched<[]>;
 }
+let Predicates = [HasStdExtZcmop] in {
+foreach n = [3, 7, 9, 11, 13, 15] in {
+  def C_MOP#n : Pseudo<(outs), (ins), []>,
+                PseudoInstExpansion<(!cast<Instruction>("C_MOP_"#n))> {
+    let hasSideEffects = 0;
+    let mayLoad = 0;
+    let mayStore = 0;
+  }
+}
+} // Predicates = [HasStdExtZcmop]

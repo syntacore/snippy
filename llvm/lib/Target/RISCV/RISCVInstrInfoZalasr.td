@@ -111,3 +111,68 @@ let Predicates = [HasStdExtZalasr, IsRV64] in {
   def : PatSRL<releasing_store<atomic_store_64>, SD_RL, i64>;
   def : PatSRL<seq_cst_store<atomic_store_64>, SD_RL, i64>;
 } // Predicates = [HasStdExtZalasr, IsRV64]
+
+let Predicates = [HasStdExtZalasr] in {
+def LB_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(LB_AQRL GPR:$rd, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+def LH_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(LH_AQRL GPR:$rd, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+def LW_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(LW_AQRL GPR:$rd, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+} // Predicates = [HasStdExtZalasr]
+
+let Predicates = [HasStdExtZalasr] in {
+def SB_AQ_RL
+    : Pseudo<(outs), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(SB_AQRL GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+def SH_AQ_RL
+    : Pseudo<(outs), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(SH_AQRL GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+def SW_AQ_RL
+    : Pseudo<(outs), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(SW_AQRL GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZalasr]
+
+let Predicates = [HasStdExtZalasr, IsRV64] in {
+def LD_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(LD_AQRL GPR:$rd, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 0;
+}
+def SD_AQ_RL
+    : Pseudo<(outs), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(SD_AQRL GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 0;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZalasr, IsRV64]

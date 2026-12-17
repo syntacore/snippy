@@ -1592,6 +1592,106 @@ public:
     case RISCV::C_SLLI64_HINT:
     case RISCV::C_SRLI64_HINT:
     case RISCV::C_SRAI64_HINT:
+    case RISCV::LR_W_AQ_RL:
+    case RISCV::LR_D_AQ_RL:
+    case RISCV::SC_W_AQ_RL:
+    case RISCV::SC_D_AQ_RL:
+    case RISCV::AMOSWAP_W_AQ_RL:
+    case RISCV::AMOADD_W_AQ_RL:
+    case RISCV::AMOXOR_W_AQ_RL:
+    case RISCV::AMOAND_W_AQ_RL:
+    case RISCV::AMOOR_W_AQ_RL:
+    case RISCV::AMOMIN_W_AQ_RL:
+    case RISCV::AMOMAX_W_AQ_RL:
+    case RISCV::AMOMINU_W_AQ_RL:
+    case RISCV::AMOMAXU_W_AQ_RL:
+    case RISCV::AMOSWAP_D_AQ_RL:
+    case RISCV::AMOADD_D_AQ_RL:
+    case RISCV::AMOXOR_D_AQ_RL:
+    case RISCV::AMOAND_D_AQ_RL:
+    case RISCV::AMOOR_D_AQ_RL:
+    case RISCV::AMOMIN_D_AQ_RL:
+    case RISCV::AMOMAX_D_AQ_RL:
+    case RISCV::AMOMINU_D_AQ_RL:
+    case RISCV::AMOMAXU_D_AQ_RL:
+    case RISCV::AMOCAS_W_AQ_RL:
+    case RISCV::AMOCAS_D_RV32_AQ_RL:
+    case RISCV::AMOCAS_D_RV64_AQ_RL:
+    case RISCV::AMOCAS_Q_AQ_RL:
+    case RISCV::AMOCAS_B_AQ_RL:
+    case RISCV::AMOCAS_H_AQ_RL:
+    case RISCV::AMOSWAP_B_AQ_RL:
+    case RISCV::AMOADD_B_AQ_RL:
+    case RISCV::AMOXOR_B_AQ_RL:
+    case RISCV::AMOAND_B_AQ_RL:
+    case RISCV::AMOOR_B_AQ_RL:
+    case RISCV::AMOMIN_B_AQ_RL:
+    case RISCV::AMOMAX_B_AQ_RL:
+    case RISCV::AMOMINU_B_AQ_RL:
+    case RISCV::AMOMAXU_B_AQ_RL:
+    case RISCV::AMOSWAP_H_AQ_RL:
+    case RISCV::AMOADD_H_AQ_RL:
+    case RISCV::AMOXOR_H_AQ_RL:
+    case RISCV::AMOAND_H_AQ_RL:
+    case RISCV::AMOOR_H_AQ_RL:
+    case RISCV::AMOMIN_H_AQ_RL:
+    case RISCV::AMOMAX_H_AQ_RL:
+    case RISCV::AMOMINU_H_AQ_RL:
+    case RISCV::AMOMAXU_H_AQ_RL:
+    case RISCV::LB_AQ_RL:
+    case RISCV::LH_AQ_RL:
+    case RISCV::LW_AQ_RL:
+    case RISCV::LD_AQ_RL:
+    case RISCV::SB_AQ_RL:
+    case RISCV::SH_AQ_RL:
+    case RISCV::SW_AQ_RL:
+    case RISCV::SD_AQ_RL:
+    case RISCV::MOPR0:
+    case RISCV::MOPR1:
+    case RISCV::MOPR2:
+    case RISCV::MOPR3:
+    case RISCV::MOPR4:
+    case RISCV::MOPR5:
+    case RISCV::MOPR6:
+    case RISCV::MOPR7:
+    case RISCV::MOPR8:
+    case RISCV::MOPR9:
+    case RISCV::MOPR10:
+    case RISCV::MOPR11:
+    case RISCV::MOPR12:
+    case RISCV::MOPR13:
+    case RISCV::MOPR14:
+    case RISCV::MOPR15:
+    case RISCV::MOPR16:
+    case RISCV::MOPR17:
+    case RISCV::MOPR18:
+    case RISCV::MOPR19:
+    case RISCV::MOPR20:
+    case RISCV::MOPR21:
+    case RISCV::MOPR22:
+    case RISCV::MOPR23:
+    case RISCV::MOPR24:
+    case RISCV::MOPR25:
+    case RISCV::MOPR26:
+    case RISCV::MOPR27:
+    case RISCV::MOPR28:
+    case RISCV::MOPR29:
+    case RISCV::MOPR30:
+    case RISCV::MOPR31:
+    case RISCV::MOPRR0:
+    case RISCV::MOPRR1:
+    case RISCV::MOPRR2:
+    case RISCV::MOPRR3:
+    case RISCV::MOPRR4:
+    case RISCV::MOPRR5:
+    case RISCV::MOPRR6:
+    case RISCV::MOPRR7:
+    case RISCV::C_MOP3:
+    case RISCV::C_MOP7:
+    case RISCV::C_MOP9:
+    case RISCV::C_MOP11:
+    case RISCV::C_MOP13:
+    case RISCV::C_MOP15:
       return true;
     default:
       return false;
@@ -1760,7 +1860,8 @@ public:
     for (auto &&Opcode : H.uniqueOpcodes()) {
       // NOTE: these checks are just a safety measure to control that we
       // process only supported instructions
-      if (isLrInstr(Opcode) || isScInstr(Opcode) || isAtomicAMO(Opcode) ||
+      if (isLrInstr(Opcode) || isScInstr(Opcode) || isLrInstrCompat(Opcode) ||
+          isScInstrCompat(Opcode) || isAtomicAMO(Opcode) ||
           isSupportedLoadStore(Opcode))
         continue;
       const auto *InstrDesc = OpCC.desc(Opcode);

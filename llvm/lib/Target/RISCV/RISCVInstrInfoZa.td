@@ -190,3 +190,202 @@ defm : AMOPat<"atomic_load_umin_i16", "AMOMINU_H", XLenVT, [HasStdExtZabha]>;
 
 defm : AMOCASPat<"atomic_cmp_swap_i8", "AMOCAS_B", XLenVT, [HasStdExtZabha]>;
 defm : AMOCASPat<"atomic_cmp_swap_i16", "AMOCAS_H", XLenVT, [HasStdExtZabha]>;
+
+let Predicates = [HasStdExtZacas] in {
+def AMOCAS_W_AQ_RL
+    : Pseudo<(outs GPR:$rd_wb), (ins GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_W_AQRL GPR:$rd_wb, GPR:$rd, GPR:$rs2,
+                                           GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZacas]
+
+let Predicates = [HasStdExtZacas, IsRV32] in {
+def AMOCAS_D_RV32_AQ_RL
+    : Pseudo<(outs GPRPair:$rd_wb), (ins GPRPair:$rd, GPRPair:$rs2,
+                                          GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_D_RV32_AQRL GPRPair:$rd_wb, GPRPair:$rd,
+                                               GPRPair:$rs2,
+                                               GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZacas, IsRV32]
+
+let Predicates = [HasStdExtZacas, IsRV64] in {
+def AMOCAS_D_RV64_AQ_RL
+    : Pseudo<(outs GPR:$rd_wb), (ins GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_D_RV64_AQRL GPR:$rd_wb, GPR:$rd, GPR:$rs2,
+                                               GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOCAS_Q_AQ_RL
+    : Pseudo<(outs GPRPair:$rd_wb), (ins GPRPair:$rd, GPRPair:$rs2,
+                                          GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_Q_AQRL GPRPair:$rd_wb, GPRPair:$rd,
+                                          GPRPair:$rs2,
+                                          GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZacas, IsRV64]
+
+let Predicates = [HasStdExtZabha, HasStdExtZacas] in {
+def AMOCAS_B_AQ_RL
+    : Pseudo<(outs GPR:$rd_wb), (ins GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_B_AQRL GPR:$rd_wb, GPR:$rd, GPR:$rs2,
+                                          GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOCAS_H_AQ_RL
+    : Pseudo<(outs GPR:$rd_wb), (ins GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOCAS_H_AQRL GPR:$rd_wb, GPR:$rd, GPR:$rs2,
+                                          GPRMemZeroOffset:$rs1)> {
+  let Constraints = "$rd = $rd_wb";
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZabha, HasStdExtZacas]
+
+let Predicates = [HasStdExtZabha] in {
+def AMOSWAP_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOSWAP_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOADD_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOADD_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOXOR_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOXOR_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOAND_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOAND_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOOR_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOOR_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMIN_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMIN_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMAX_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMAX_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMINU_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMINU_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMAXU_B_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMAXU_B_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOSWAP_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOSWAP_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOADD_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOADD_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOXOR_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOXOR_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOAND_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOAND_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOOR_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOOR_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMIN_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMIN_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMAX_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMAX_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMINU_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMINU_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+def AMOMAXU_H_AQ_RL
+    : Pseudo<(outs GPR:$rd), (ins GPR:$rs2, GPRMemZeroOffset:$rs1), []>,
+      PseudoInstExpansion<(AMOMAXU_H_AQRL GPR:$rd, GPR:$rs2, GPRMemZeroOffset:$rs1)> {
+  let hasSideEffects = 0;
+  let mayLoad = 1;
+  let mayStore = 1;
+}
+} // Predicates = [HasStdExtZabha]

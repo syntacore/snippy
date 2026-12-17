@@ -79,3 +79,25 @@ foreach i = 0...7 in {
 }
 
 } // Predicates = [HasStdExtZimop]
+
+let Predicates = [HasStdExtZimop] in {
+foreach i = 0...31 in {
+  def MOPR#i : Pseudo<(outs GPR:$rd), (ins GPR:$rs1), []>,
+               PseudoInstExpansion<(!cast<Instruction>("MOP_R_"#i) GPR:$rd,
+                                                       GPR:$rs1)> {
+    let hasSideEffects = 0;
+    let mayLoad = 0;
+    let mayStore = 0;
+  }
+}
+
+foreach i = 0...7 in {
+  def MOPRR#i : Pseudo<(outs GPR:$rd), (ins GPR:$rs1, GPR:$rs2), []>,
+                PseudoInstExpansion<(!cast<Instruction>("MOP_RR_"#i) GPR:$rd,
+                                                        GPR:$rs1, GPR:$rs2)> {
+    let hasSideEffects = 0;
+    let mayLoad = 0;
+    let mayStore = 0;
+  }
+}
+} // Predicates = [HasStdExtZimop]
