@@ -823,7 +823,8 @@ static MachineOperand pregenerateOneOperand(
         StridedImm.getMin() == StridedImm.getMax())
       return MachineOperand::CreateImm(StridedImm.getMax());
 
-    if (SnippyTgt.countAddrsToGenerate(Opcode) > 0) {
+    if (SnippyTgt.countAddrsToGenerate(Opcode) > 0 &&
+        InstrDesc.operands()[OpIndex].RegClass == -1) {
       assert(AccessAddress.has_value());
       // We assume that other operands have already been pregenerated.
       return SnippyTgt.generateMemoryRelatedImmediate(
