@@ -4273,15 +4273,14 @@ LogicalResult scf::IndexSwitchOp::verify() {
              << "see yield operation here";
     }
     for (auto [idx, result, operand] :
-         llvm::enumerate(getResultTypes(), yield.getOperands())) {
-      if (!operand)
-        return yield.emitOpError() << "operand " << idx << " is null\n";
-      if (result == operand.getType())
+         llvm::zip(llvm::seq<unsigned>(0, getNumResults()), getResultTypes(),
+                   yield.getOperandTypes())) {
+      if (result == operand)
         continue;
       return (emitOpError("expected result #")
               << idx << " of each region to be " << result)
                  .attachNote(yield.getLoc())
-             << name << " returns " << operand.getType() << " here";
+             << name << " returns " << operand << " here";
     }
     return success();
   };

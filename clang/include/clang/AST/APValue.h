@@ -143,7 +143,7 @@ public:
     AddrLabelDiff
   };
 
-  class alignas(uint64_t) LValueBase {
+  class LValueBase {
     typedef llvm::PointerUnion<const ValueDecl *, const Expr *, TypeInfoLValue,
                                DynamicAllocLValue>
         PtrTy;

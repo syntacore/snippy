@@ -143,7 +143,7 @@ public:
   ///
   /// Cleanup implementations should generally be declared in an
   /// anonymous namespace.
-  class alignas(uint64_t) Cleanup {
+  class Cleanup {
     // Anchor the construction vtable.
     virtual void anchor();
 

@@ -200,8 +200,7 @@ public:
   llvm::Expected<size_t> GetIndexOfChildWithName(ConstString name) override;
 
 private:
-  llvm::Expected<uint32_t>
-  CalculateNumChildrenForOldCompressedPairLayout(ValueObject &pair);
+  llvm::Expected<uint32_t> CalculateNumChildrenForOldCompressedPairLayout();
 
   /// Returns the ValueObject for the __tree_node type that
   /// holds the key/value pair of the node at index \ref idx.
@@ -255,8 +254,16 @@ lldb_private::formatters::LibcxxStdMapSyntheticFrontEnd::
 
 llvm::Expected<uint32_t>
 lldb_private::formatters::LibcxxStdMapSyntheticFrontEnd::
-    CalculateNumChildrenForOldCompressedPairLayout(ValueObject &pair) {
-  auto node_sp = GetFirstValueOfLibCXXCompressedPair(pair);
+    CalculateNumChildrenForOldCompressedPairLayout() {
+  ValueObjectSP node_sp(m_tree->GetChildMemberWithName("__pair3_"));
+  if (!node_sp)
+    return 0;
+
+  if (!isOldCompressedPairLayout(*node_sp))
+    return llvm::createStringError("Unexpected std::map layout: expected "
+                                   "old __compressed_pair layout.");
+
+  node_sp = GetFirstValueOfLibCXXCompressedPair(*node_sp);
 
   if (!node_sp)
     return 0;
@@ -274,16 +281,12 @@ llvm::Expected<uint32_t> lldb_private::formatters::
   if (m_tree == nullptr)
     return 0;
 
-  auto [size_sp, is_compressed_pair] = GetValueOrOldCompressedPair(
-      *m_tree, /*anon_struct_idx=*/2, "__size_", "__pair3_");
-  if (!size_sp)
-    return llvm::createStringError("Unexpected std::map layout");
+  if (auto node_sp = m_tree->GetChildMemberWithName("__size_")) {
+    m_count = node_sp->GetValueAsUnsigned(0);
+    return m_count;
+  }
 
-  if (is_compressed_pair)
-    return CalculateNumChildrenForOldCompressedPairLayout(*size_sp);
-
-  m_count = size_sp->GetValueAsUnsigned(0);
-  return m_count;
+  return CalculateNumChildrenForOldCompressedPairLayout();
 }
 
 ValueObjectSP

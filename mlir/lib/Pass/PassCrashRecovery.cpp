@@ -414,19 +414,14 @@ private:
 
 LogicalResult PassManager::runWithCrashRecovery(Operation *op,
                                                 AnalysisManager am) {
-  const bool threadingEnabled = getContext()->isMultithreadingEnabled();
   crashReproGenerator->initialize(getPasses(), op, verifyPasses);
 
   // Safely invoke the passes within a recovery context.
   LogicalResult passManagerResult = failure();
   llvm::CrashRecoveryContext recoveryContext;
-  const auto runPassesFn = [&] { passManagerResult = runPasses(op, am); };
-  if (threadingEnabled)
-    recoveryContext.RunSafelyOnThread(runPassesFn);
-  else
-    recoveryContext.RunSafely(runPassesFn);
+  recoveryContext.RunSafelyOnThread(
+      [&] { passManagerResult = runPasses(op, am); });
   crashReproGenerator->finalize(op, passManagerResult);
-
   return passManagerResult;
 }
 

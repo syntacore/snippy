@@ -183,8 +183,7 @@ TEST_F(ScudoWrappersCDeathTest, Malloc) {
   // process doing free(P) is not a double free.
   EXPECT_DEATH(
       {
-        // Note: volatile here prevents the calls from being optimized out.
-        void *volatile Ptr = malloc(Size);
+        void *Ptr = malloc(Size);
         free(Ptr);
         free(Ptr);
       },

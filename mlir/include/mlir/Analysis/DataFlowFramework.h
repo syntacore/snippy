@@ -354,7 +354,29 @@ public:
 
   /// Erase any analysis state associated with the given lattice anchor.
   template <typename AnchorT>
-  void eraseState(AnchorT anchor);
+  void eraseState(AnchorT anchor) {
+    LatticeAnchor latticeAnchor(anchor);
+
+    // Update equivalentAnchorMap.
+    for (auto &&[TypeId, eqClass] : equivalentAnchorMap) {
+      if (!eqClass.contains(latticeAnchor)) {
+        continue;
+      }
+      llvm::EquivalenceClasses<LatticeAnchor>::member_iterator leaderIt =
+          eqClass.findLeader(latticeAnchor);
+
+      // Update analysis states with new leader if needed.
+      if (*leaderIt == latticeAnchor && ++leaderIt != eqClass.member_end()) {
+        analysisStates[*leaderIt][TypeId] =
+            std::move(analysisStates[latticeAnchor][TypeId]);
+      }
+
+      eqClass.erase(latticeAnchor);
+    }
+
+    // Update analysis states.
+    analysisStates.erase(latticeAnchor);
+  }
 
   /// Erase all analysis states.
   void eraseAllStates() {
@@ -537,36 +559,6 @@ private:
   /// Allow the framework to access the dependents.
   friend class DataFlowSolver;
 };
-
-//===----------------------------------------------------------------------===//
-// DataFlowSolver definition
-//===----------------------------------------------------------------------===//
-// This method is defined outside `DataFlowSolver` and after `AnalysisState`
-// to prevent issues around `AnalysisState` being used before it is defined.
-template <typename AnchorT>
-void DataFlowSolver::eraseState(AnchorT anchor) {
-  LatticeAnchor latticeAnchor(anchor);
-
-  // Update equivalentAnchorMap.
-  for (auto &&[TypeId, eqClass] : equivalentAnchorMap) {
-    if (!eqClass.contains(latticeAnchor)) {
-      continue;
-    }
-    llvm::EquivalenceClasses<LatticeAnchor>::member_iterator leaderIt =
-        eqClass.findLeader(latticeAnchor);
-
-    // Update analysis states with new leader if needed.
-    if (*leaderIt == latticeAnchor && ++leaderIt != eqClass.member_end()) {
-      analysisStates[*leaderIt][TypeId] =
-          std::move(analysisStates[latticeAnchor][TypeId]);
-    }
-
-    eqClass.erase(latticeAnchor);
-  }
-
-  // Update analysis states.
-  analysisStates.erase(latticeAnchor);
-}
 
 //===----------------------------------------------------------------------===//
 // DataFlowAnalysis

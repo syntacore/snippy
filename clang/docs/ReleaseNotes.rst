@@ -55,7 +55,7 @@ C/C++ Language Potentially Breaking Changes
   case for old-style offsetof idioms like ``((int)(&(((struct S *)0)->field)))``, to
   ensure they are not caught by these optimizations.  It is also possible to use
   ``-fwrapv-pointer`` or   ``-fno-delete-null-pointer-checks`` to make pointer arithmetic
-  on null pointers well-defined. (#GH130734, #GH130952)
+  on null pointers well-defined. (#GH130734, #GH130742, #GH130952)
 
 C++ Specific Potentially Breaking Changes
 -----------------------------------------
@@ -94,7 +94,6 @@ Clang Frontend Potentially Breaking Changes
 
 Clang Python Bindings Potentially Breaking Changes
 --------------------------------------------------
-- Return ``None`` instead of null cursors from ``Token.cursor``
 - ``Cursor.from_location`` now returns ``None`` instead of a null cursor.
   This eliminates the last known source of null cursors.
 - Almost all ``Cursor`` methods now assert that they are called on non-null cursors.
@@ -124,8 +123,6 @@ C++ Language Changes
   a perfect match (all conversion sequences are identity conversions) template candidates are not instantiated.
   Diagnostics that would have resulted from the instantiation of these template candidates are no longer
   produced. This aligns Clang closer to the behavior of GCC, and fixes (#GH62096), (#GH74581), and (#GH74581).
-- Implemented `P2719R5 Type-aware allocation and deallocation functions <https://wg21.link/P2719>`_
-  as an extension in all C++ language modes.
 
 C++2c Feature Support
 ^^^^^^^^^^^^^^^^^^^^^
@@ -362,12 +359,6 @@ Non-comprehensive list of changes in this release
   ARC-managed pointers and other pointer types. The prior behavior was overly
   strict and inconsistent with the ARC specification.
 
-- Use of ``__has_feature`` to detect the ``ptrauth_qualifier`` and ``ptrauth_intrinsics``
-  features has been deprecated, and is restricted to the arm64e target only. The
-  correct method to check for these features is to test for the ``__PTRAUTH__``
-  macro.
-
-
 New Compiler Flags
 ------------------
 
@@ -384,13 +375,6 @@ New Compiler Flags
 - New option ``-ignore-pch`` added to disable precompiled headers. It overrides ``-emit-pch`` and ``-include-pch``. (#GH142409, `PCHDocs <https://clang.llvm.org/docs/UsersManual.html#ignoring-a-pch-file>`_).
 
 - New options ``-g[no-]key-instructions`` added, disabled by default. Reduces jumpiness of debug stepping for optimized code in some debuggers (not LLDB at this time). Not recommended for use without optimizations. DWARF only. Note both the positive and negative flags imply ``-g``.
-
-- New options ``-fthinlto-distributor=`` and ``-Xthinlto-distributor=`` added for Integrated Distributed ThinLTO (DTLTO). DTLTO enables the distribution of backend ThinLTO compilations via external distribution systems, such as Incredibuild, during the traditional link step. (#GH147265, `ThinLTODocs <https://clang.llvm.org/docs/ThinLTO.html#integrated-distributed-thinlto-dtlto>`_).
-
-- A new flag - `-static-libclosure` was introduced to support statically linking
-  the runtime for the Blocks extension on Windows. This flag currently only
-  changes the code generation, and even then, only on Windows. This does not
-  impact the linker behaviour like the other `-static-*` flags.
 
 Deprecated Compiler Flags
 -------------------------
@@ -678,8 +662,8 @@ Improvements to Clang's diagnostics
   trigger a ``'Blue' is deprecated`` warning, which can be turned off with
   ``-Wno-deprecated-declarations-switch-case``.
 
-- Split diagnosis of implicit integer conversion on negation to a new
-  diagnostic group ``-Wimplicit-int-conversion-on-negation``, grouped under
+- Split diagnosis of implicit integer comparison on negation to a new
+  diagnostic group ``-Wimplicit-int-comparison-on-negation``, grouped under
   ``-Wimplicit-int-conversion``, so user can turn it off independently.
 
 - Improved the FixIts for unused lambda captures.
@@ -690,7 +674,7 @@ Improvements to Clang's diagnostics
   #GH142457, #GH139913, #GH138850, #GH137867, #GH137860, #GH107840, #GH93308,
   #GH69470, #GH59391, #GH58172, #GH46215, #GH45915, #GH45891, #GH44490,
   #GH36703, #GH32903, #GH23312, #GH69874.
-
+  
 - Clang no longer emits a spurious -Wdangling-gsl warning in C++23 when
   iterating over an element of a temporary container in a range-based
   for loop.(#GH109793, #GH145164)
@@ -816,8 +800,6 @@ Bug Fixes in This Version
   declaration statements. Clang now emits a warning for these patterns. (#GH141659)
 - Fixed false positives for redeclaration errors of using enum in
   nested scopes. (#GH147495)
-- Fixed a crash in `clang-scan-deps` when a module with the same name is found
-  in different locations (#GH134404, #GH146976).
 
 Bug Fixes to Compiler Builtins
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -967,6 +949,7 @@ Bug Fixes to C++ Support
 - Fixed an access checking bug when initializing non-aggregates in default arguments (#GH62444), (#GH83608)
 - Fixed a pack substitution bug in deducing class template partial specializations. (#GH53609)
 - Fixed a crash when constant evaluating some explicit object member assignment operators. (#GH142835)
+- Fixed an access checking bug when substituting into concepts (#GH115838)
 - Fix a bug where private access specifier of overloaded function not respected. (#GH107629)
 - Correctly handles calling an explicit object member function template overload set
   through its address (``(&Foo::bar<baz>)()``).
@@ -984,7 +967,6 @@ Bug Fixes to C++ Support
 - Fix a crash with NTTP when instantiating local class.
 - Fixed a crash involving list-initialization of an empty class with a
   non-empty initializer list. (#GH147949)
-- Fixed constant evaluation of equality comparisons of constexpr-unknown references. (#GH147663)
 
 Bug Fixes to AST Handling
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1010,19 +992,6 @@ Miscellaneous Clang Crashes Fixed
 
 OpenACC Specific Changes
 ------------------------
-
-- OpenACC support, enabled via `-fopenacc` has reached a level of completeness
-  to finally be at least notionally usable. Currently, the OpenACC 3.4
-  specification has been completely implemented for Sema and AST creation, so
-  nodes will show up in the AST after having been properly checked. Lowering is
-  currently a work in progress, with compute, loop, and combined constructs
-  partially implemented, plus a handful of data and executable constructs
-  implemented. Lowering will only work in Clang-IR mode (so only with a compiler
-  built with Clang-IR enabled, and with `-fclangir` used on the command line).
-  However, note that the Clang-IR implementation status is also quite partial,
-  so frequent 'not yet implemented' diagnostics should be expected.  Also, the
-  ACC MLIR dialect does not currently implement any lowering to LLVM-IR, so no
-  code generation is possible for OpenACC.
 
 Target Specific Changes
 -----------------------
@@ -1102,8 +1071,6 @@ Windows Support
   extensions are enabled. This allows for properly processing ``intsafe.h`` in
   the Windows SDK.
 
-- Clang now supports `mipsel-windows-gnu` and `mipsel-windows-msvc` targets.
-
 LoongArch Support
 ^^^^^^^^^^^^^^^^^
 
@@ -1152,18 +1119,8 @@ CUDA/HIP Language Changes
 CUDA Support
 ^^^^^^^^^^^^
 
-PowerPC Support
-^^^^^^^^^^^^^^^
-
-* Add `__dmr1024` type for Dense Math Facility.
-* Add prototype for Dense Math Facility integer calculation builtins.
-
 AIX Support
 ^^^^^^^^^^^
-
-* Fixed `-print-runtime-dir` to fallback to the target subdirectory (rather than OS subdirectory) if the runtime path is not found.
-* Fixed `-print-runtime-dir` to find the correct runtime path if the triple has "unknown" as the environment component.
-* Changed AIX targets to use the per-target runtime directories for compiler runtimes (i.e. `lib/clang/20/lib/aix` became `lib/clang/21/lib/powerpc-ibm-aix` and `clang/21/lib/powerpc64-ibm-aix`).
 
 NetBSD Support
 ^^^^^^^^^^^^^^
@@ -1235,117 +1192,53 @@ Code Completion
 
 Static Analyzer
 ---------------
+- Fixed a crash when C++20 parenthesized initializer lists are used. This issue
+  was causing a crash in clang-tidy. (#GH136041)
 
 New features
 ^^^^^^^^^^^^
 
-- Added support for the ``[[clang::assume(cond)]]`` attribute, treating it as
-  ``__builtin_assume(cond)`` for better static analysis. (#GH129234)
+- A new flag - `-static-libclosure` was introduced to support statically linking
+  the runtime for the Blocks extension on Windows. This flag currently only
+  changes the code generation, and even then, only on Windows. This does not
+  impact the linker behaviour like the other `-static-*` flags.
+- OpenACC support, enabled via `-fopenacc` has reached a level of completeness
+  to finally be at least notionally usable. Currently, the OpenACC 3.4
+  specification has been completely implemented for Sema and AST creation, so
+  nodes will show up in the AST after having been properly checked. Lowering is
+  currently a work in progress, with compute, loop, and combined constructs
+  partially implemented, plus a handful of data and executable constructs
+  implemented. Lowering will only work in Clang-IR mode (so only with a compiler
+  built with Clang-IR enabled, and with `-fclangir` used on the command line).
+  However, note that the Clang-IR implementation status is also quite partial,
+  so frequent 'not yet implemented' diagnostics should be expected.  Also, the
+  ACC MLIR dialect does not currently implement any lowering to LLVM-IR, so no
+  code generation is possible for OpenACC.
+- Implemented `P2719R5 Type-aware allocation and deallocation functions <https://wg21.link/P2719>`_
+  as an extension in all C++ language modes.
 
-- Introduced per-entry-point statistics to provide more detailed analysis metrics.
-  Documentation: :doc:`analyzer/developer-docs/Statistics` (#GH131175)
-
-- Added time-trace scopes for high-level analyzer steps to improve performance
-  debugging. Documentation: :doc:`analyzer/developer-docs/PerformanceInvestigation`
-  (#GH125508, #GH125884)
-
-- Enhanced the ``check::BlockEntrance`` checker callback to provide more granular
-  control over block-level analysis.
-  `Documentation (check::BlockEntrance)
-  <https://clang.llvm.org/doxygen/CheckerDocumentation_8cpp_source.html>`_
-  (#GH140924)
-
-- Added a new checker ``core.FixedAddressDereference`` to detect dereferences
-  of fixed addresses, which can be useful for finding hard-coded memory
-  accesses. (#GH127191, #GH132404)
 
 Crash and bug fixes
 ^^^^^^^^^^^^^^^^^^^
 
-- Fixed a regression introduced by clang-20 in #GH115918 that lead to false
-  positive reports when ``[[no_unique_address]]`` or empty base class
-  optimization techniques were used. Most notably, some ``std::unique_ptr``
-  implementations. (#GH157467)
-
-- Fixed a crash when C++20 parenthesized initializer lists are used.
-  This affected a crash of the well-known lambda overloaded pattern.
-  (#GH136041, #GH135665)
-
-- Dropped an unjustified assertion, that was triggered in ``BugReporterVisitors.cpp``
-  for variable initialization detection. (#GH125044)
-
-- Fixed a crash in ``unix.API`` and ``unix.Malloc`` when analyzing
+- Fixed a crash in ``UnixAPIMisuseChecker`` and ``MallocChecker`` when analyzing
   code with non-standard ``getline`` or ``getdelim`` function signatures. (#GH144884)
-
-- Fixed crashes involving ``__builtin_bit_cast``. (#GH139188)
-
-- ``__datasizeof`` (C++) and ``_Countof`` (C) no longer cause a failed assertion
-  when given an operand of VLA type. (#GH151711)
-
-- Fixed a crash in ``alpha.core.CastSize``. (#GH134387)
-
-- Some ``cplusplus.PlacementNew`` false positives were fixed. (#GH150161)
 
 Improvements
 ^^^^^^^^^^^^
 
-- Added option to assume at least one iteration in loops to reduce false positives.
-  (#GH125494)
-
 - The checker option ``optin.cplusplus.VirtualCall:PureOnly`` was removed,
-  because it had been deprecated since 2019. (#GH131823)
-
-- Enhanced the ``core.StackAddressEscape`` to detect more cases of stack address
-  escapes, including return values for child stack frames. (#GH126620, #GH126986)
-
-- Improved the ``unix.BlockInCriticalSection`` to recognize ``O_NONBLOCK``
-  streams and suppress reports in those cases. (#GH127049)
-
-- Better support for lambda-converted function pointers in analysis. (#GH144906)
-
-- Improved modeling of ``getcwd`` function in ``unix.StdCLibraryFunctions`` checker.
-  (#GH141076)
-
-- Enhanced the ``optin.core.EnumCastOutOfRange`` checker to ignore ``[[clang::flag_enum]]``
-  enums. (#GH141232)
-
-- Improved handling of structured bindings captured by lambdas. (#GH132579, #GH91835)
-
-- Fixed unnamed bitfield handling in ``optin.cplusplus.UninitializedObject``. (#GH132427, #GH132001)
-
-- Enhanced iterator checker modeling for ``insert`` operations. (#GH132596)
-
-- Improved ``format`` attribute handling in ``optin.taint.GenericTaint``. (#GH132765)
-
-- Added support for ``consteval`` in ``ConditionBRVisitor::VisitTerminator``.
-  (#GH146859, #GH139130)
-
-- C standard streams are no longer invalidated by all C library function calls.
-  (#GH147766)
-
-- Enhanced store management with region-store-binding-limit to improve performance.
-  See `region-store-max-binding-fanout
-  <https://clang.llvm.org/docs/analyzer/user-docs/Options.html#region-store-max-binding-fanout>`_
-  config option. Overriding these options are discouraged, unless you know what you do.
-  (#GH127602)
-
-- Updated undefined assignment checker (``core.uninitialized.Assign``) diagnostics
-  to avoid using the term ``garbage``. (#GH126596)
-
-- Fixed false memory leak reports involving placement new. (#GH144341)
-
-- Avoided unnecessary super region invalidation in ``unix.cstring.*`` checkers.
-  (#GH146212, #GH143807)
-
-- Enhanced handling of tainted division-by-zero error paths in the
-  ``optin.taint.TaintedDiv`` checker. (#GH144491)
+  because it had been deprecated since 2019 and it is completely useless (it
+  was kept only for compatibility with pre-2019 versions, setting it to true is
+  equivalent to completely disabling the checker).
 
 Moved checkers
 ^^^^^^^^^^^^^^
 
-- After lots of improvements, the checker ``alpha.security.ArrayBoundV2`` was
+- After lots of improvements, the checker ``alpha.security.ArrayBoundV2`` is
   renamed to ``security.ArrayBound``. As this checker is stable now, the old
-  checker ``alpha.security.ArrayBound`` was removed.
+  checker ``alpha.security.ArrayBound`` (which was searching for the same kind
+  of bugs with an different, simpler and less accurate algorithm) is removed.
 
 .. _release-notes-sanitizers:
 

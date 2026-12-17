@@ -508,7 +508,8 @@ performActions(raw_ostream &os,
            << "bytecode version while not emitting bytecode";
   AsmState asmState(op.get(), OpPrintingFlags(), /*locationMap=*/nullptr,
                     &fallbackResourceMap);
-  os << OpWithState(op.get(), asmState) << '\n';
+  op.get()->print(os, asmState);
+  os << '\n';
   return success();
 }
 

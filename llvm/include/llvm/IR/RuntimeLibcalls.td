@@ -2120,7 +2120,7 @@ defvar X86CommonLibcalls =
 );
 
 defvar Windows32DivRemMulCalls =
-  LibcallsWithCC<(add WindowsDivRemMulLibcalls), X86_STDCALL,
+  LibcallImpls<(add WindowsDivRemMulLibcalls),
   RuntimeLibcallPredicate<"TT.isWindowsMSVCEnvironment() || TT.isWindowsItaniumEnvironment()">>;
 
 def X86_32SystemLibrary

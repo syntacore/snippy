@@ -727,7 +727,7 @@ public:
   };
 
   /// Header for data within LifetimeExtendedCleanupStack.
-  struct alignas(uint64_t) LifetimeExtendedCleanupHeader {
+  struct LifetimeExtendedCleanupHeader {
     /// The size of the following cleanup object.
     unsigned Size;
     /// The kind of cleanup to push.
@@ -949,8 +949,7 @@ public:
         LifetimeExtendedCleanupStack.size() + sizeof(Header) + Header.Size +
         (Header.IsConditional ? sizeof(ActiveFlag) : 0));
 
-    static_assert((alignof(LifetimeExtendedCleanupHeader) == alignof(T)) &&
-                      (alignof(T) == alignof(RawAddress)),
+    static_assert(sizeof(Header) % alignof(T) == 0,
                   "Cleanup will be allocated on misaligned address");
     char *Buffer = &LifetimeExtendedCleanupStack[OldSize];
     new (Buffer) LifetimeExtendedCleanupHeader(Header);

@@ -648,7 +648,8 @@ public:
   bool containsNonRelocatablePointerAuth(QualType T) {
     if (!isPointerAuthenticationAvailable())
       return false;
-    return findPointerAuthContent(T) != PointerAuthContent::None;
+    return findPointerAuthContent(T) ==
+           PointerAuthContent::AddressDiscriminatedData;
   }
 
 private:
