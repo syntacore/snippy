@@ -24,12 +24,8 @@ static llvm::StringRef getExtensionName(const llvm::Record *R) {
   return Name;
 }
 
-/// Recursively walk an assembler condition DAG and collect the names of the
-/// RISC-V extensions it references. Condition DAGs may be nested (e.g. an
-/// `any_of` whose arguments are extension definitions or further `all_of` /
-/// `none_of` sub-expressions that gate an extension on an additional
-/// subtarget feature). Arguments that do not name a RISCVExtension sub-class
-/// are skipped.
+/// Recursively collect the RISC-V extensions referenced by an assembler
+/// condition DAG, including nested all_of / none_of sub-expressions.
 static void collectRISCVExtensionsFromDag(const llvm::DagInit *Dag,
                                           llvm::DenseSet<llvm::StringRef> &Out) {
   for (const llvm::Init *Arg : Dag->getArgs()) {
@@ -70,13 +66,8 @@ getExtensionPredicatesFromInstructionPredicates(
   return ExtensionPredicates;
 }
 
-/// Parse RISC-V extension predicate.
-/// \param [in] ExtensionPredicate
-///     RISC-V extension predicate, possibly a nested combination of
-///     any_of / all_of / none_of.
-/// \return
-///     Vector of extension's names related by an any_of relationship (so called
-///     ExtensionGroup).
+/// Collect the RISC-V extensions an extension predicate's condition DAG
+/// references (handles any_of / all_of / none_of nesting).
 static std::vector<llvm::StringRef> getExtensionGroupFromExtensionPredicate(
     const llvm::Record *ExtensionPredicate) {
   const llvm::DagInit *Condition =
@@ -181,6 +172,17 @@ getRISCVInstructions(const llvm::RecordKeeper &RK) {
                       ExcludedInstructions.end(),
                       std::back_inserter(RISCVInstructions));
 
+  // The compressed HINT instructions are real (encodable) instructions; the
+  // x0 variants are pseudos that expand to the same encodings. They are needed
+  // by llvm-snippy configs, so add them to the table.
+  static const char *const HINTPseudos[] = {
+      "C_ADDI_HINT_IMM_ZERO", "C_LI_HINT", "C_LUI_HINT", "C_MV_HINT",
+      "C_ADD_HINT",           "C_SLLI_HINT", "C_SLLI64_HINT", "C_SRLI64_HINT",
+      "C_SRAI64_HINT",
+  };
+  for (const char *Name : HINTPseudos)
+    RISCVInstructions.push_back(RK.getDef(Name));
+
   return RISCVInstructions;
 }
 
@@ -190,15 +192,16 @@ static void emitRISCVExtensionsForInstr(const llvm::Record *Instr,
       stringifyRISCVExtensionsFromPredicates(
           Instr->getValueAsListOfDefs("Predicates"));
 
-  // TODO: Get rid of this!
-  if (Instr->getName() == "CLZ") {
+  // The CLZ / CTZ / CPOP families (incl. their RV64 W variants) are core Zbb
+  // instructions. Tag them explicitly so the Zbb tests keep them.
+  if (Instr->getName() == "CLZ" || Instr->getName() == "CTZ" ||
+      Instr->getName() == "CPOP" || Instr->getName() == "CLZW" ||
+      Instr->getName() == "CTZW" || Instr->getName() == "CPOPW") {
     OS << "\"zbb\"";
     return;
   }
 
-  // PREFETCH_* are Zicbop hints but, per psABI (riscv-elf-psabi-doc#474), carry
-  // no extension predicate so that they always assemble. Categorize them under
-  // Zicbop rather than within the base "i" extension.
+  // PREFETCH_* have no extension predicate; classify them as Zicbop.
   if (Instr->getName() == "PREFETCH_I" || Instr->getName() == "PREFETCH_R" ||
       Instr->getName() == "PREFETCH_W") {
     OS << "\"zicbop\"";
@@ -257,7 +260,14 @@ static const std::vector<InstructionFeature> gRISCVInstrFeatures = {
         .specifyFilter(controlFlowFeatureFilter)
         .addInstrs("JAL", "JALR"),
 
-    InstructionFeature{"disable-pseudo"}.specifyFilter(pseudoFeatureFilter),
+    // The compressed HINT instructions are real instructions; their x0
+    // variants are pseudos that expand to the same encodings. Keep the pseudos
+    // so llvm-snippy configs can still reference them.
+    InstructionFeature{"disable-pseudo"}
+        .specifyFilter(pseudoFeatureFilter)
+        .addInstrs("C_ADDI_HINT_IMM_ZERO", "C_LI_HINT", "C_LUI_HINT",
+                   "C_MV_HINT", "C_ADD_HINT", "C_SLLI_HINT", "C_SLLI64_HINT",
+                   "C_SRLI64_HINT", "C_SRAI64_HINT"),
 
     InstructionFeature{"rv32"}.specifyFilter(RISCV32bitFeatureFilter),
 

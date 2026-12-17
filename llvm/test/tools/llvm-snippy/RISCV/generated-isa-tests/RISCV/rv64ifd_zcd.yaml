@@ -1,7 +1,6 @@
 # generated with isa-tests-gen.sh, to regenerate run:
-# isa-tests-gen.sh --march rv64ifd_zcd --mtriple riscv64 --extensions zcd\&c\&d\ -\ zcf
+# isa-tests-gen.sh --march rv64ifd_zcd --mtriple riscv64 --extensions zcd\&c\ -\ zcf
 # REQUIRES: riscv-snippy-model-None
-
 # RUN: llvm-snippy %s | FileCheck %s
 include:
   - "Inputs/sections.yaml"

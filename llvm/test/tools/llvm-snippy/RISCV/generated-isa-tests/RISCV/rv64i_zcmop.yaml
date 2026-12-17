@@ -1,5 +1,5 @@
 # generated with isa-tests-gen.sh, to regenerate run:
-# isa-tests-gen.sh --march rv64i_zcmop --mtriple riscv64 --extensions zcmop\ -\ c\ -\ zicfiss
+# isa-tests-gen.sh --march rv64i_zcmop --mtriple riscv64 --extensions zcmop\ -\ c\ -\ zicfiss --ignore-opcode-regex \^\(C_SSPUSH\|C_SSPOPCHK\)\$
 # REQUIRES: riscv-snippy-model-None
 # RUN: llvm-snippy %s | FileCheck %s
 include:

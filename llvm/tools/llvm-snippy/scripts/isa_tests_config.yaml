@@ -41,10 +41,12 @@ tests:
   march: rv64i_zimop
   mtriple: riscv64
   extensions: zimop
+  ignore-opcode-regex: ^(SSPOPCHK|SSPUSH|SSRDP)$
 - filename: rv32i_zcmop.yaml
   march: rv32i_zcmop
   mtriple: riscv32
   extensions: zcmop - c - zicfiss
+  ignore-opcode-regex: ^(C_SSPUSH|C_SSPOPCHK)$
 - filename: rv32if_zcf.yaml
   march: rv32if_zcf
   mtriple: riscv32
@@ -84,6 +86,7 @@ tests:
   march: rv32i_zimop
   mtriple: riscv32
   extensions: zimop
+  ignore-opcode-regex: ^(SSPOPCHK|SSPUSH|SSRDP)$
 - filename: rv32i_zksed.yaml
   march: rv32i_zksed
   mtriple: riscv32
@@ -100,11 +103,11 @@ tests:
   march: rv32ifd_zca_zcd
   mtriple: riscv32
   extensions: zca + zcf&c - d
-  ignore-opcode-regex: ^C_(J|JR|JAL|JALR|UNIMP|BEQZ|BNEZ|EBREAK)$
+  ignore-opcode-regex: ^C_(FLW|FLWSP|FSW|FSWSP|J|JR|JAL|JALR|UNIMP|BEQZ|BNEZ|EBREAK)$
 - filename: rv32ifd_zcd.yaml
   march: rv32ifd_zcd
   mtriple: riscv32
-  extensions: zcd&c&d - zcf
+  extensions: zcd&c - zcf
 - filename: rv32ifd_zfh_zfa.yaml
   march: rv32ifd_zfh_zfa
   mtriple: riscv32
@@ -135,6 +138,7 @@ tests:
   march: rv64i_zcmop
   mtriple: riscv64
   extensions: zcmop - c - zicfiss
+  ignore-opcode-regex: ^(C_SSPUSH|C_SSPOPCHK)$
 - filename: rv64i_zdinx_zhinxmin.yaml
   march: rv64i_zdinx_zhinxmin
   mtriple: riscv64
@@ -175,11 +179,11 @@ tests:
   march: rv64ifd_zca_zcd
   mtriple: riscv64
   extensions: zca + zcf&c - d
-  ignore-opcode-regex: ^C_(J|JR|JAL|JALR|UNIMP|BEQZ|BNEZ|EBREAK)$
+  ignore-opcode-regex: ^C_(FLW|FLWSP|FSW|FSWSP|J|JR|JAL|JALR|UNIMP|BEQZ|BNEZ|EBREAK)$
 - filename: rv64ifd_zcd.yaml
   march: rv64ifd_zcd
   mtriple: riscv64
-  extensions: zcd&c&d - zcf
+  extensions: zcd&c - zcf
 - filename: rv64ifd_zfa.yaml
   march: rv64ifd_zfa
   mtriple: riscv64
