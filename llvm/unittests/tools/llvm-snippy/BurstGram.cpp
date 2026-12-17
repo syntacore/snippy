@@ -1384,15 +1384,15 @@ INSTANTIATE_TEST_SUITE_P(
             /*ExpectedWarnings=*/
             {"MRET", "SRET", "DRET", "is not supported", "Empty burst group"}},
 
-        // MNRET is NOT a return instruction (no Return flag), so it
-        // survives
+        // MNRET is a return instruction (it has the Return flag from the
+        // Smrnmi extension), so it is removed like the other returns
         BurstGramDataRemoveUnsupportedOpcodesInitData{
             /*Triple=*/"riscv64",
             /*Features=*/"",
             /*PrimaryOpcodeGroups=*/{{ADD, MNRET, SUB}},
             /*ExpectedGroupingsAfterRemovingUnsupported=*/
-            {{ADD, MNRET, SUB}},
-            /*ExpectedWarnings=*/{}},
+            {{ADD, SUB}},
+            /*ExpectedWarnings=*/{"is not supported"}},
 
         // Test with +c (compressed): C_ADDI survives, C_JAL is removed
         BurstGramDataRemoveUnsupportedOpcodesInitData{
