@@ -244,12 +244,13 @@ public:
     const auto &State = ProgCtx.getLLVMState();
     const auto &RegInfo = State.getRegInfo();
     const auto &SnippyTgt = State.getSnippyTarget();
-    bool IsDst = Selected.getFlags() & RegState::Define;
+    bool IsDst = Selected.getFlags() &
+                 static_cast<unsigned>(RegState::Define);
     AccessMaskBit Mask = IsDst ? AccessMaskBit::W : AccessMaskBit::R;
     if (Selected.isTiedTo()) {
       return Operands[Selected.getTiedTo()].getReg();
     }
-    auto RegClass = RegInfo.getRegClass(OperandRegClassID);
+    auto &RegClass = RegInfo.getRegClass(OperandRegClassID);
     auto ExpectedReg =
         RegGen.generate(RegClass, OperandRegClassID, RegInfo, RP, MBB,
                         SnippyTgt, /* Exclude */ {}, /* Include */ {}, Mask);
@@ -293,6 +294,10 @@ public:
   unsigned getBTIHint() { SNIPPY_UNIMPLEMENTED(); }
 
   StringRef getBTIHintName() { SNIPPY_UNIMPLEMENTED(); }
+
+  unsigned getTIndexHint() { SNIPPY_UNIMPLEMENTED(); }
+
+  StringRef getTIndexHintName() { SNIPPY_UNIMPLEMENTED(); }
 
   StringRef getSVCR() { SNIPPY_UNIMPLEMENTED(); }
 
@@ -760,6 +765,11 @@ public:
   void
   addBTIHintOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
     Operands.push_back(MachineOperand::CreateImm(getBTIHint()));
+  }
+
+  void
+  addTIndexHintOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
+    Operands.push_back(MachineOperand::CreateImm(getTIndexHint()));
   }
 
   void
