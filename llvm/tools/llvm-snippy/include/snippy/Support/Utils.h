@@ -218,7 +218,7 @@ void convertNumberToBytesArrayWithEndianness(NumberT Num, size_t AddrLenInBytes,
                                              InsertIt Insert) {
   SmallVector<unsigned char, 8> AddrBytes;
   convertNumberToBytesArray(Num, std::back_inserter(AddrBytes));
-  if (!sys::IsLittleEndianHost)
+  if (llvm::endianness::native == llvm::endianness::big)
     std::reverse(AddrBytes.begin(), AddrBytes.end());
   // AddressInfo::Address is of type uint64_t to AddrBytes is of length 8.
   // In order to account for target's address size we need to chop off 8 -
@@ -378,8 +378,6 @@ auto transformOpt(const std::optional<T> &O, Func &&F)
     return std::invoke(std::forward<Func>(F), *O);
   return std::nullopt;
 }
-
-unsigned getAutoSenseRadix(StringRef &Str);
 
 void replaceAllSubstrs(std::string &Str, StringRef What, StringRef With);
 
