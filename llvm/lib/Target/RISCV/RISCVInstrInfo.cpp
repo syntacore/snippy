@@ -1074,12 +1074,8 @@ RISCVCC::CondCode RISCVInstrInfo::getCondFromBranchOpc(unsigned Opc) {
   default:
     return RISCVCC::COND_INVALID;
   case RISCV::BEQ:
-<<<<<<< HEAD
   case RISCV::C_BEQZ:
-    return RISCVCC::COND_EQ;
-=======
   case RISCV::BEQI:
->>>>>>> upstream-tot/main
   case RISCV::CV_BEQIMM:
   case RISCV::QC_BEQI:
   case RISCV::QC_E_BEQI:
@@ -1087,11 +1083,8 @@ RISCVCC::CondCode RISCVInstrInfo::getCondFromBranchOpc(unsigned Opc) {
   case RISCV::NDS_BEQC:
     return RISCVCC::COND_EQ;
   case RISCV::BNE:
-<<<<<<< HEAD
   case RISCV::C_BNEZ:
-=======
   case RISCV::BNEI:
->>>>>>> upstream-tot/main
   case RISCV::QC_BNEI:
   case RISCV::QC_E_BNEI:
   case RISCV::CV_BNEIMM:
@@ -2122,27 +2115,15 @@ unsigned RISCVInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
                               MF.getTarget().getMCAsmInfo());
   }
 
-<<<<<<< HEAD
-  bool CompressionEnabled =
+bool CompressionEnabled =
       !((MI.getAsmPrinterFlags() & RISCV::DoNotCompress) ||
         STI.hasFeature(RISCV::FeatureExactAssembly));
 
-  if (!MI.memoperands_empty()) {
-    MachineMemOperand *MMO = *(MI.memoperands_begin());
-    if (STI.hasStdExtZihintntl() && MMO->isNonTemporal()) {
-      if (STI.hasStdExtZca()) {
-        if (isCompressibleInst(MI, STI) && CompressionEnabled)
-          return 4; // c.ntl.all + c.load/c.store
-        return 6;   // c.ntl.all + load/store
-      }
-      return 8; // ntl.all + load/store
-=======
   if (requiresNTLHint(MI)) {
     if (STI.hasStdExtZca()) {
-      if (unsigned Size = getCompressedSize(MI, STI))
+      if (unsigned Size = CompressionEnabled ? getCompressedSize(MI, STI) : 0)
         return 2 + Size; // c.ntl.all + c.load/c.store
       return 6;   // c.ntl.all + load/store
->>>>>>> upstream-tot/main
     }
     return 8; // ntl.all + load/store
   }
@@ -2151,13 +2132,8 @@ unsigned RISCVInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     return getInstBundleSize(MI);
 
   if (MI.getParent() && MI.getParent()->getParent()) {
-<<<<<<< HEAD
-    if (isCompressibleInst(MI, STI) && CompressionEnabled)
-      return 2;
-=======
-    if (unsigned Size = getCompressedSize(MI, STI))
+    if (unsigned Size = CompressionEnabled ? getCompressedSize(MI, STI) : 0)
       return Size;
->>>>>>> upstream-tot/main
   }
 
   switch (Opcode) {

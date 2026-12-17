@@ -86,8 +86,6 @@ STATISTIC(NumZCZeroingInstrsFPR,
           "Number of zero-cycle FPR zeroing instructions expanded from "
           "canonical pseudo instructions");
 
-<<<<<<< HEAD
-=======
 namespace {
 
 class AArch64AsmPrinter : public AsmPrinter {
@@ -421,7 +419,6 @@ static bool getOptionalBooleanModuleFlag(Module &M, StringRef Name) {
   return Value;
 }
 
->>>>>>> upstream-tot/main
 void AArch64AsmPrinter::emitStartOfAsmFile(Module &M) {
   const Triple &TT = M.getTargetTriple();
 

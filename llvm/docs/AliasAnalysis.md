@@ -241,37 +241,9 @@ bool run(Module &M) {
 
 ### Interfaces which may be specified
 
-<<<<<<< HEAD:llvm/docs/AliasAnalysis.rst
-  bool run(Module &M) {
-    InitializeAliasAnalysis(this);
-    // Perform analysis here...
-    return false;
-  }
-
-Required methods to override
-----------------------------
-
-You must override the ``getAdjustedAnalysisPointer`` method on all subclasses
-of ``AliasAnalysis``. An example implementation of this method would look like:
-
-.. code-block:: c++
-
-  void *getAdjustedAnalysisPointer(const void* ID) override {
-    if (ID == &AliasAnalysis::ID)
-      return (AliasAnalysis*)this;
-    return this;
-  }
-
-Interfaces which may be specified
----------------------------------
-
-All of the `AliasAnalysis
-<https://llvm.org/doxygen/classllvm_1_1AliasAnalysis.html>`__ virtual methods
-default to providing :ref:`chaining <aliasanalysis-chaining>` to another alias
-=======
 All of the [AliasAnalysis](https://llvm.org/doxygen/classllvm_1_1AliasAnalysis.html) virtual methods
 default to providing {ref}`chaining <aliasanalysis-chaining>` to another alias
->>>>>>> upstream-tot/main:llvm/docs/AliasAnalysis.md
+
 analysis implementation, which ends up returning conservatively correct
 information (returning "May" Alias and "Mod/Ref" for alias and mod/ref queries
 respectively).  Depending on the capabilities of the analysis you are

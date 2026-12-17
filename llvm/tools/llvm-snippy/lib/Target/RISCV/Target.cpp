@@ -2131,9 +2131,7 @@ public:
                          AsmPrinter &AP, const MCSubtargetInfo &STI,
                          SmallVector<char> &OutBuf) const override {
     MCInst OutInst;
-    auto &RVAP = static_cast<RISCVAsmPrinter &>(AP);
-    if (!RVAP.lowerPseudoInstExpansion(MI, OutInst))
-      RVAP.lowerToMCInst(MI, OutInst);
+    lowerRISCVMachineInstrToMCInst(AP, MI, OutInst);
 
     SmallVector<MCFixup> Fixups;
     MCCE.encodeInstruction(OutInst, OutBuf, Fixups, STI);
@@ -5406,7 +5404,8 @@ public:
   std::unique_ptr<AsmPrinter>
   createAsmPrinter(TargetMachine &TM,
                    std::unique_ptr<MCStreamer> Streamer) const override {
-    return std::make_unique<RISCVAsmPrinter>(TM, std::move(Streamer));
+    return std::unique_ptr<AsmPrinter>(
+        TM.getTarget().createAsmPrinter(TM, std::move(Streamer)));
   }
 
   CLMBBAddrSelectParams

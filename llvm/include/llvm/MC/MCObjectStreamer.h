@@ -83,35 +83,7 @@ public:
   void emitFrames();
   void generateCompactUnwindEncodings();
   MCSymbol *emitCFILabel() override;
-<<<<<<< HEAD
-  void emitCFISections(bool EH, bool Debug) override;
-
-  bool setEmitEHFrame(bool Val) { return std::exchange(EmitEHFrame, Val); }
-
-  bool setEmitDebugFrame(bool Val) {
-    return std::exchange(EmitDebugFrame, Val);
-  }
-
-  void insert(MCFragment *F) {
-    auto *Sec = CurFrag->getParent();
-    F->setParent(Sec);
-    F->setLayoutOrder(CurFrag->getLayoutOrder() + 1);
-    CurFrag->Next = F;
-    CurFrag = F;
-    Sec->curFragList()->Tail = F;
-  }
-
-  /// Get a data fragment to write into, creating a new one if the current
-  /// fragment is not a data fragment.
-  /// Optionally a \p STI can be passed in so that a new fragment is created
-  /// if the Subtarget differs from the current fragment.
-  MCDataFragment *getOrCreateDataFragment(const MCSubtargetInfo* STI = nullptr);
-
-protected:
-  bool changeSectionImpl(MCSection *Section, uint32_t Subsection);
-=======
   void emitCFISections(bool EH, bool Debug, bool SFrame) override;
->>>>>>> upstream-tot/main
 
 public:
   void visitUsedSymbol(const MCSymbol &Sym) override;

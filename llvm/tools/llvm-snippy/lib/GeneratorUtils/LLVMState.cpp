@@ -245,8 +245,8 @@ std::unique_ptr<MCStreamer> LLVMState::createObjStreamer(raw_pwrite_stream &OS,
   // it safely
   auto *ObjStreamer =
       static_cast<MCObjectStreamer *>(MCStreamerOrErr->release());
-  ObjStreamer->setEmitEHFrame(false);
-  ObjStreamer->setEmitDebugFrame(false);
+  ObjStreamer->emitCFISections(/*EHPersonality=*/false, /*CFI=*/false,
+                               /*SFrame=*/false);
   return std::unique_ptr<MCStreamer>(ObjStreamer);
 }
 

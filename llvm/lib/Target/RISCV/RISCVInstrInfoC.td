@@ -704,7 +704,6 @@ def : InstAlias<".insn_cj $opcode, $funct3, $imm11",
 // Zca patterns are defined in the same order the compressed instructions appear
 // under the "RVC Instruction Set Listings" section of the ISA manual.
 
-<<<<<<< HEAD
 let Predicates = [HasStdExtZihintntl], isPseudo = 1, mayLoad = 0, mayStore = 0,
     hasSideEffects = 1 in {
 def C_NTL_P1 : Pseudo<(outs), (ins), []>,
@@ -716,9 +715,8 @@ def C_NTL_S1 : Pseudo<(outs), (ins), []>,
 def C_NTL_ALL : Pseudo<(outs), (ins), []>,
                   PseudoInstExpansion<(C_ADD X0, X0, X5)>;
 } // Predicates = [HasStdExtZihintntl]
-=======
+
 // Zca Instructions
->>>>>>> upstream-tot/main
 
 // Quadrant 0
 let Predicates = [HasStdExtZca] in {

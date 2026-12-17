@@ -56,11 +56,6 @@ using namespace llvm;
 STATISTIC(RISCVNumInstrsCompressed,
           "Number of RISC-V Compressed instructions emitted");
 
-<<<<<<< HEAD
-namespace llvm {
-extern const SubtargetFeatureKV RISCVFeatureKV[RISCV::NumSubtargetFeatures];
-} // namespace llvm
-=======
 namespace {
 class RISCVAsmPrinter : public AsmPrinter {
 public:
@@ -112,6 +107,11 @@ public:
 
   bool lowerPseudoInstExpansion(const MachineInstr *MI, MCInst &Inst);
 
+  void lowerMachineInstrToMCInst(const MachineInstr *MI, MCInst &Inst) {
+    if (!lowerPseudoInstExpansion(MI, Inst))
+      lowerToMCInst(MI, Inst);
+  }
+
   typedef std::tuple<unsigned, uint32_t> HwasanMemaccessTuple;
   std::map<HwasanMemaccessTuple, MCSymbol *> HwasanMemaccessSymbols;
   void LowerHWASAN_CHECK_MEMACCESS(const MachineInstr &MI);
@@ -147,7 +147,11 @@ private:
   getRequiredGlobalAlignmentGranule(const GlobalVariable &GV) override;
 };
 } // namespace
->>>>>>> upstream-tot/main
+
+void llvm::lowerRISCVMachineInstrToMCInst(AsmPrinter &AP, const MachineInstr *MI,
+                                          MCInst &OutMI) {
+  static_cast<RISCVAsmPrinter &>(AP).lowerMachineInstrToMCInst(MI, OutMI);
+}
 
 void RISCVAsmPrinter::LowerSTACKMAP(MCStreamer &OutStreamer, StackMaps &SM,
                                     const MachineInstr &MI) {
@@ -284,9 +288,6 @@ bool RISCVAsmPrinter::EmitToStreamer(MCStreamer &S, const MCInst &Inst,
                                      const MCSubtargetInfo &SubtargetInfo) {
   MCInst CInst;
   bool Res = RISCVRVC::compress(CInst, Inst, SubtargetInfo);
-  if ((Inst.getFlags() & RISCV::DoNotCompress) ||
-      STI->hasFeature(RISCV::FeatureExactAssembly))
-    Res = false;
   if (Res)
     ++RISCVNumInstrsCompressed;
   S.emitInstruction(Res ? CInst : Inst, SubtargetInfo);
@@ -1334,14 +1335,7 @@ static bool lowerRISCVVMachineInstrToMCInst(const MachineInstr *MI,
   return true;
 }
 
-<<<<<<< HEAD
-bool RISCVAsmPrinter::lowerToMCInst(const MachineInstr *MI, MCInst &OutMI) {
-  if (MI->getAsmPrinterFlags() & RISCV::DoNotCompress)
-    OutMI.setFlags(OutMI.getFlags() | RISCV::DoNotCompress);
-
-=======
 void RISCVAsmPrinter::lowerToMCInst(const MachineInstr *MI, MCInst &OutMI) {
->>>>>>> upstream-tot/main
   if (lowerRISCVVMachineInstrToMCInst(MI, OutMI, STI))
     return;
 
