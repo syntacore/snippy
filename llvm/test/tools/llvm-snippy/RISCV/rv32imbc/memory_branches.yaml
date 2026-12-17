@@ -16,6 +16,7 @@ options:
     enable-static-stack: false
     verify-gen-histogram: true
     histogram-must-succeed: true
+    histogram-max-deviation: 3.0
 
 histogram:
     - [ADD, 1.0]

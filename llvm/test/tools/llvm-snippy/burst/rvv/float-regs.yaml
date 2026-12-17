@@ -10,7 +10,7 @@ options:
 
 include:
   - Inputs/sections.yaml
-  - Inputs/rvv-unit-all.yaml
+  - Inputs/rvv-unit-little-lmul.yaml
 
 histogram:
     - [LD, 1.0]

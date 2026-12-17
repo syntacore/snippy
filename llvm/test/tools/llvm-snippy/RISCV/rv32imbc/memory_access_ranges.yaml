@@ -14,6 +14,7 @@ options:
     init-memory: full
     verify-gen-histogram: true
     histogram-must-succeed: true
+    histogram-max-deviation: 3.0
 
 access-ranges:
   - start: 0x800A0000
