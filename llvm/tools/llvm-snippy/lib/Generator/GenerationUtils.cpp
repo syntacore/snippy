@@ -426,6 +426,12 @@ void selectConcreteOffsets(
           auto &Tgt = ProgCtx.getLLVMState().getSnippyTarget();
           auto Concrete = Tgt.generateTargetOperand(
               InstrDesc, Idx, Operand.getImm(), ProgCtx, Cfg);
+          // Some targets concretize a "immediate" operand into a register
+          // (e.g. the RVV vmask operand becomes the V0 register). In that case
+          // the returned operand is not an immediate, so keep the original
+          // preselection instead of inspecting it with getImm().
+          if (!Concrete.isImm())
+            return Operand;
           return StridedImmediate(Concrete.getImm(), Concrete.getImm(),
                                   Operand.getImm().getStride());
         }
@@ -756,7 +762,7 @@ generateBaseRegs(InstructionGenerationContext &InstrGenCtx,
   // Randomly pick and reserve addr registers so as not to use them
   // destinations.
   auto AddrRegs = RP.getNAvailableRegisters(
-      "for memory access burst", RegInfo, *AddrRegClass.MC, MBB, NumAddrs,
+      "for memory access burst", RegInfo, AddrRegClass, MBB, NumAddrs,
       [&](Register R) {
         SmallVector<Register> Units;
         SnippyTgt.getPhysRegsFromUnit(R, RI, Units);

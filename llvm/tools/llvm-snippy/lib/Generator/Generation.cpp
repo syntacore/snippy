@@ -720,10 +720,15 @@ static MachineOperand createRegAsOperand(Register Reg, unsigned Flags,
                                          unsigned SubReg = 0) {
   assert((Flags & 0x1) == 0 && "0x1 is not a RegState flag");
   return MachineOperand::CreateReg(
-      Reg, Flags & RegState::Define, Flags & RegState::Implicit,
-      Flags & RegState::Kill, Flags & RegState::Dead, Flags & RegState::Undef,
-      Flags & RegState::EarlyClobber, SubReg, Flags & RegState::Debug,
-      Flags & RegState::InternalRead, Flags & RegState::Renamable);
+      Reg, Flags & static_cast<unsigned>(RegState::Define),
+      Flags & static_cast<unsigned>(RegState::Implicit),
+      Flags & static_cast<unsigned>(RegState::Kill),
+      Flags & static_cast<unsigned>(RegState::Dead),
+      Flags & static_cast<unsigned>(RegState::Undef),
+      Flags & static_cast<unsigned>(RegState::EarlyClobber), SubReg,
+      Flags & static_cast<unsigned>(RegState::Debug),
+      Flags & static_cast<unsigned>(RegState::InternalRead),
+      Flags & static_cast<unsigned>(RegState::Renamable));
 }
 
 static MachineOperand pregenerateOneOperand(
@@ -762,7 +767,7 @@ static MachineOperand pregenerateOneOperand(
       SnippyTgt.excludeRegsForOperand(InstrGenCtx, RegClass, InstrDesc, OpIndex,
                                       PregeneratedOperands, Exclude);
       SnippyTgt.includeRegs(Opcode, RegClass, Include);
-      bool IsDst = Preselected.getFlags() & RegState::Define;
+      bool IsDst = Preselected.getFlags() & static_cast<unsigned>(RegState::Define);
       AccessMaskBit Mask = IsDst ? AccessMaskBit::W : AccessMaskBit::R;
 
       auto CustomMask =
@@ -1241,7 +1246,8 @@ randomInstruction(const MCInstrDesc &InstrDesc,
   assert(Preselected.size() == TotalNum);
   for (auto &&[OpIdx, OpInfo] : enumerate(Preselected)) {
     OpInfo.setFlags(OpInfo.getFlags() |
-                    (OpIdx < NumDefs ? RegState::Define : 0));
+                    (OpIdx < NumDefs ? static_cast<unsigned>(RegState::Define)
+                                     : 0));
     auto TiedTo = InstrDesc.getOperandConstraint(OpIdx, MCOI::TIED_TO);
     if (TiedTo >= 0)
       OpInfo.setTiedTo(TiedTo);

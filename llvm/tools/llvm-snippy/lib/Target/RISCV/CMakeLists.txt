@@ -4,7 +4,7 @@ include_directories(
 )
 
 set(LLVM_TARGET_DEFINITIONS ${PROJECT_SOURCE_DIR}/lib/Target/RISCV/RISCV.td)
-tablegen(SNIPPY RISCVGenerated.inc -gen-riscv -I ${PROJECT_SOURCE_DIR}/lib/Target/RISCV/)
+tablegen_internal(SNIPPY RISCVGenerated.inc -gen-riscv -I ${PROJECT_SOURCE_DIR}/lib/Target/RISCV/)
 add_public_tablegen_target(SnippyRISCVTableGen)
 
 set(LLVM_LINK_COMPONENTS

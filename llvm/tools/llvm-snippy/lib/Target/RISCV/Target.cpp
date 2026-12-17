@@ -960,15 +960,15 @@ static std::pair<AddressParts, MemAddresses> breakDownAddrForInstrWithImmOffset(
 }
 
 inline bool hasScInstr(const OpcodeHistogram &H) {
-  return H.isAnyNonZero(RISCV::SC_D, RISCV::SC_D_AQ, RISCV::SC_D_AQ_RL,
+  return H.isAnyNonZero(RISCV::SC_D, RISCV::SC_D_AQ, RISCV::SC_D_AQRL,
                         RISCV::SC_D_RL, RISCV::SC_W, RISCV::SC_W_AQ,
-                        RISCV::SC_W_AQ_RL, RISCV::SC_W_RL);
+                        RISCV::SC_W_AQRL, RISCV::SC_W_RL);
 }
 
 inline bool hasLrInstr(const OpcodeHistogram &H) {
-  return H.isAnyNonZero(RISCV::LR_D, RISCV::LR_D_AQ, RISCV::LR_D_AQ_RL,
+  return H.isAnyNonZero(RISCV::LR_D, RISCV::LR_D_AQ, RISCV::LR_D_AQRL,
                         RISCV::LR_D_RL, RISCV::LR_W, RISCV::LR_W_AQ,
-                        RISCV::LR_W_AQ_RL, RISCV::LR_W_RL);
+                        RISCV::LR_W_AQRL, RISCV::LR_W_RL);
 }
 
 inline bool checkPairedLrScInstrs(const OpcodeHistogram &H) {
@@ -1954,6 +1954,12 @@ public:
     if (RegClassID == RISCV::VMV0RegClassID)
       return false;
     const auto &RC = RI.getRegClass(RegClassID);
+    // Architectural GPRs gained Zhinx subregisters, but remain single
+    // physical registers from Snippy's perspective.
+    if (any_of(RC, [](MCRegister Reg) {
+          return RISCV::X0 <= Reg && Reg <= RISCV::X31;
+        }))
+      return true;
     return std::all_of(RC.begin(), RC.end(), [this, &RI](unsigned Reg) {
       return !isMultipleReg(Reg, RI);
     });
@@ -1963,6 +1969,14 @@ public:
                            const MCRegisterInfo &RI) const override {
     if (Reg == RISCV::NoRegister)
       return Reg;
+    // GPRs now have Zhinx subregisters.  They are aliases used for register
+    // allocation, not separate architectural registers for Snippy's model.
+    if (RISCV::X0 <= Reg && Reg <= RISCV::X31)
+      return Reg;
+    if (RISCV::X0_H <= Reg && Reg <= RISCV::X31_H)
+      return RISCV::X0 + (Reg - RISCV::X0_H);
+    if (RISCV::X0_W <= Reg && Reg <= RISCV::X31_W)
+      return RISCV::X0 + (Reg - RISCV::X0_W);
     auto Subregs = RI.subregs_inclusive(Reg);
     // The following comparisons rely on the location of the registers in the
     // file RISCVGenRegisterInfo.inc. All registers except FP are written in
@@ -3320,14 +3334,28 @@ public:
 
   std::optional<unsigned>
   findRegisterByName(const StringRef RegName) const override {
+    StringRef NumericName = RegName;
+    if (NumericName.consume_front_insensitive("f")) {
+      unsigned Index = 0;
+      if (!NumericName.getAsInteger(10, Index) && Index < 32)
+        // Multiple FPR views have the same assembler name.  Snippy register
+        // files describe the widest supported architectural FP state.
+        return RISCV::F0_D + Index;
+    }
     Register Reg = 0;
     Reg = MatchRegisterAltName(RegName);
     if (Reg == RISCV::NoRegister)
       Reg = MatchRegisterName(RegName);
     if (Reg == RISCV::NoRegister)
       return std::nullopt;
-    else
-      return Reg;
+    // Zhinx subregisters deliberately have the same assembler names as GPRs.
+    // Normalize an ambiguous matcher result to the architectural register;
+    // Snippy's configuration and simulator state are expressed in full GPRs.
+    if (RISCV::X0_H <= Reg && Reg <= RISCV::X31_H)
+      Reg = RISCV::X0 + (Reg - RISCV::X0_H);
+    else if (RISCV::X0_W <= Reg && Reg <= RISCV::X31_W)
+      Reg = RISCV::X0 + (Reg - RISCV::X0_W);
+    return Reg;
   }
 
   unsigned getSpillAlignmentInBytes(MCRegister Reg,
@@ -3416,7 +3444,7 @@ public:
   std::vector<MCRegister>
   getCallerSavedRegs(const MachineFunction &MF,
                      ArrayRef<std::string> RegGroups) const override {
-    using namespace ::RISCV;
+    using namespace llvm::RISCV;
 
     if (RegGroups.empty())
       return {};
@@ -3469,7 +3497,7 @@ public:
 
   std::vector<MCRegister>
   getCalleeSavedRegs(const MCSubtargetInfo &SubTgt) const override {
-    using namespace ::RISCV;
+    using namespace llvm::RISCV;
 
     std::vector<MCRegister> PreservedRegs{
         X1 /* Return address */, X3 /* Global pointer */,
@@ -4109,6 +4137,11 @@ public:
                                         const LLVMState &State) const {
     auto Opcode = MIDesc.getOpcode();
     auto OperandType = MIDesc.operands()[OperandIdx].OperandType;
+    if (OperandType == RISCVOp::OPERAND_VMASK)
+      return MachineOperand::CreateReg(isRVVuseV0RegExplicitly(Opcode)
+                                           ? RISCV::V0
+                                           : RISCV::NoRegister,
+                                       /*isDef=*/false);
     return MachineOperand::CreateImm(
         genImmOperandForOpcode(Opcode, IH, OperandType, StridedImm, State));
   }
@@ -4175,8 +4208,6 @@ public:
       return genImmUINTWithNZeroLSBs<9, 3>(IH, StridedImm);
     case OPERAND_UIMM12:
       return genImmUINT<12>(IH, StridedImm);
-    case OPERAND_ZERO:
-      return 0;
     case OPERAND_SIMM5:
       return genImmSINT<5>(IH, StridedImm);
     case OPERAND_SIMM5_PLUS1:
@@ -4193,9 +4224,12 @@ public:
       return genImmNonZeroUINTWithNZeroLSBs<10, 2>(IH, StridedImm);
     case OPERAND_SIMM12:
       return genImmSINT<12>(IH, StridedImm);
+    case OPERAND_SIMM12_LO:
+      return genImmSINT<12>(IH, StridedImm);
     case OPERAND_SIMM12_LSB00000:
       return genImmSINTWithNZeroLSBs<12, 5>(IH, StridedImm);
-    case OPERAND_UIMM20:
+    case OPERAND_UIMM20_LUI:
+    case OPERAND_UIMM20_AUIPC:
       return genImmUINT<20>(IH, StridedImm);
     case OPERAND_UIMMLOG2XLEN:
       if (is64Bit(TM))
@@ -4376,15 +4410,17 @@ public:
 
   void addTargetLegalizationPasses(PassManagerWrapper &PM) const override {
     PM.add(createRISCVExpandSnippyPseudoPass());
-    PM.add(createRISCVExpandPseudoPass());
-    PM.add(createRISCVExpandAtomicPseudoPass());
+    PM.add(createRISCVExpandPseudoPostRALegacyPass());
+    PM.add(createRISCVExpandPseudoPreEmitLegacyPass());
+    PM.add(createRISCVExpandPseudoAtomicsLegacyPass());
     PM.add(createRISCVZcmpPopretCombinePass());
   }
 
   void initializeTargetPasses() const override {
     auto *PM = PassRegistry::getPassRegistry();
-    initializeRISCVExpandPseudoPass(*PM);
-    initializeRISCVExpandAtomicPseudoPass(*PM);
+    initializeRISCVExpandPseudoPostRALegacyPass(*PM);
+    initializeRISCVExpandPseudoPreEmitLegacyPass(*PM);
+    initializeRISCVExpandPseudoAtomicsLegacyPass(*PM);
   }
 
   unsigned countAddrsToGenerate(unsigned Opcode) const override {
@@ -4936,8 +4972,10 @@ public:
 
       if (IsSimpleLoadStore && IsImmHistUniform) {
         [[maybe_unused]] auto ImmOpIdx = getImmOperandIdx(InstrDesc);
-        assert(InstrDesc.operands()[ImmOpIdx].OperandType ==
-               RISCVOp::OPERAND_SIMM12);
+        assert((InstrDesc.operands()[ImmOpIdx].OperandType ==
+                    RISCVOp::OPERAND_SIMM12 ||
+                InstrDesc.operands()[ImmOpIdx].OperandType ==
+                    RISCVOp::OPERAND_SIMM12_LO));
         // Both LoadStores and FPLoadStores have simm12 immediate
         if (isInt<12>(*Addr))
           return;
@@ -5170,9 +5208,10 @@ public:
            "Expected memory access instruction");
     if (isLoadStore(Opcode) || isFPLoadStore(Opcode)) {
       assert(getMemOperandIdx(InstrDesc) + 1 < InstrDesc.getNumOperands());
-      assert(
-          InstrDesc.operands()[getMemOperandIdx(InstrDesc) + 1].OperandType ==
-          RISCVOp::OPERAND_SIMM12);
+      auto ImmOpType =
+          InstrDesc.operands()[getMemOperandIdx(InstrDesc) + 1].OperandType;
+      assert((ImmOpType == RISCVOp::OPERAND_SIMM12 ||
+              ImmOpType == RISCVOp::OPERAND_SIMM12_LO));
       return StridedImmediate(APInt::getSignedMinValue(12).getSExtValue(),
                               APInt::getSignedMaxValue(12).getSExtValue(), 1);
     }
@@ -5360,6 +5399,12 @@ public:
         return true;
       if (RI.getRegClass(RISCV::FPR128RegClassID).contains(SupReg))
         return true;
+      // The merged upstream added FPR256 (``F*_Q2``) pair registers that are
+      // super-registers of the scalar FPR registers. They are not scalar FP
+      // targets for NaN overwriting (which only cares about FPR16/32/64/128),
+      // so drop them just like the FPR128 super-registers above.
+      if (RI.getRegClass(RISCV::FPR256RegClassID).contains(SupReg))
+        return true;
       return false;
     });
     if (SupRegs.empty())
@@ -5427,7 +5472,7 @@ public:
     auto &State = ProgCtx.getLLVMState();
     auto &RI = State.getRegInfo();
     auto &InstrInfo = State.getInstrInfo();
-    auto &RegClass = RI.getRegClass(RISCV::GPRJALRRegClassID);
+    auto &RegClass = RI.getRegClass(RISCV::GPRJALRNonX7RegClassID);
     auto Reg =
         RP.getAvailableRegister("Reg to be used by JALR in relocation", RI,
                                 RegClass, MBB, AccessMaskBit::PrimaryRW);
@@ -5828,7 +5873,7 @@ void SnippyRISCVTarget::rvvUnsafeWriteValueUsingXReg(
   // other cases it's not quite right to use it. However, I expect the whole
   // this function to be a temporary solution, so it shouldn't be a big
   // problem.
-  unsigned RegFlags = RegState::Undef;
+  RegState RegFlags = RegState::Undef;
   for (unsigned Idx = 0; Idx < VL; ++Idx) {
     auto EltValue = Value.extractBitsAsZExtValue(SEW, Idx * SEW);
     writeValueToReg(IGC, APInt(SEW, EltValue), XScratchReg);
@@ -5838,7 +5883,7 @@ void SnippyRISCVTarget::rvvUnsafeWriteValueUsingXReg(
         .addReg(XScratchReg)
         // Disable masking
         .addReg(RISCV::NoRegister);
-    RegFlags = 0;
+    RegFlags = RegState::NoFlags;
   }
 }
 

@@ -4,9 +4,9 @@ include_directories(
 )
 
 set(LLVM_TARGET_DEFINITIONS ${PROJECT_SOURCE_DIR}/lib/Target/AArch64/AArch64.td)
-tablegen(SNIPPY AArch64Operands.inc -gen-aarch64-operands -I ${PROJECT_SOURCE_DIR}/lib/Target/AArch64/)
+tablegen_internal(SNIPPY AArch64Operands.inc -gen-aarch64-operands -I ${PROJECT_SOURCE_DIR}/lib/Target/AArch64/)
 set(LLVM_TARGET_DEFINITIONS ${CMAKE_CURRENT_SOURCE_DIR}/AArch64Generated.td)
-tablegen(SNIPPY AArch64Generated.inc -gen-aarch64 -I ${PROJECT_SOURCE_DIR}/lib/Target/AArch64/)
+tablegen_internal(SNIPPY AArch64Generated.inc -gen-aarch64 -I ${PROJECT_SOURCE_DIR}/lib/Target/AArch64/)
 add_public_tablegen_target(SnippyAArch64TableGen)
 
 set(LLVM_LINK_COMPONENTS

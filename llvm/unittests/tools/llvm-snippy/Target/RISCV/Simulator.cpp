@@ -51,8 +51,9 @@ MATCHER_P(IsSysRegNamed, Name, "") {
     *result_listener << "which is not a known system register";
     return false;
   }
-  *result_listener << "which is " << SysReg->Name;
-  return StringRef(SysReg->Name) == Name;
+  *result_listener << "which is "
+                   << RISCVSysReg::getSysRegStr(SysReg->Name).str();
+  return RISCVSysReg::getSysRegStr(SysReg->Name) == Name;
 }
 
 TEST(RISCVSimulatorSysRegs, TestLookupSysReg) {
@@ -108,7 +109,8 @@ TEST_P(RISCVSimulatorHelpers, TestSysRegBitWidth) {
         std::pair{RISCVSimulatorSysReg::JVT, ST.getXLen()},
         std::pair{RISCVSimulatorSysReg::MSTATUS, ST.getXLen()}})
     EXPECT_EQ(RISCVSimulatorSysRegs::getBitWidth(ST, Reg), Width)
-        << RISCVSimulatorSysRegs::lookupSysReg(Reg)->Name;
+        << RISCVSysReg::getSysRegStr(
+               RISCVSimulatorSysRegs::lookupSysReg(Reg)->Name).str();
 }
 
 TEST_P(RISCVSimulatorHelpers, TestSupportedSysRegs) {

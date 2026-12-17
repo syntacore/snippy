@@ -81,6 +81,18 @@ getExtensionGroup(llvm::StringRef Extension) {
   llvm::copy(getAllImpliedExtensions(Extension),
              std::back_inserter(ExtensionGroup));
 
+  // Backwards compatibility for the legacy "c" extension. The newer RISC-V
+  // ISA specification decomposes "c" into the separate compressed
+  // sub-extensions (zca, zcd, zcf, ...), so instructions that historically
+  // belonged to "c" (e.g. the compressed floating-point loads/stores) are now
+  // tagged only with those sub-extensions. Treat selecting "c" as also
+  // selecting the compressed floating-point sub-extensions. (zca is already
+  // implied by "c" via the regular implication mechanism.)
+  if (Extension == "c") {
+    ExtensionGroup.push_back("zcd");
+    ExtensionGroup.push_back("zcf");
+  }
+
   return ExtensionGroup;
 }
 

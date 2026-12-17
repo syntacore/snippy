@@ -79,10 +79,15 @@ public:
                                            unsigned SubReg = 0) {
     assert((Flags & 0x1) == 0 && "0x1 is not a RegState flag");
     return MachineOperand::CreateReg(
-        Reg, Flags & RegState::Define, Flags & RegState::Implicit,
-        Flags & RegState::Kill, Flags & RegState::Dead, Flags & RegState::Undef,
-        Flags & RegState::EarlyClobber, SubReg, Flags & RegState::Debug,
-        Flags & RegState::InternalRead, Flags & RegState::Renamable);
+      Reg, Flags & static_cast<unsigned>(RegState::Define),
+      Flags & static_cast<unsigned>(RegState::Implicit),
+      Flags & static_cast<unsigned>(RegState::Kill),
+      Flags & static_cast<unsigned>(RegState::Dead),
+      Flags & static_cast<unsigned>(RegState::Undef),
+      Flags & static_cast<unsigned>(RegState::EarlyClobber), SubReg,
+      Flags & static_cast<unsigned>(RegState::Debug),
+      Flags & static_cast<unsigned>(RegState::InternalRead),
+      Flags & static_cast<unsigned>(RegState::Renamable));
   }
 
   virtual ~SnippyOperandGenerator() = default;

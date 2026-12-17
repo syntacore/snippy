@@ -24,6 +24,23 @@ static llvm::StringRef getExtensionName(const llvm::Record *R) {
   return Name;
 }
 
+/// Recursively walk an assembler condition DAG and collect the names of the
+/// RISC-V extensions it references. Condition DAGs may be nested (e.g. an
+/// `any_of` whose arguments are extension definitions or further `all_of` /
+/// `none_of` sub-expressions that gate an extension on an additional
+/// subtarget feature). Arguments that do not name a RISCVExtension sub-class
+/// are skipped.
+static void collectRISCVExtensionsFromDag(const llvm::DagInit *Dag,
+                                          llvm::DenseSet<llvm::StringRef> &Out) {
+  for (const llvm::Init *Arg : Dag->getArgs()) {
+    if (const llvm::DagInit *SubDag = llvm::dyn_cast<llvm::DagInit>(Arg))
+      collectRISCVExtensionsFromDag(SubDag, Out);
+    else if (const llvm::DefInit *Def = llvm::dyn_cast<llvm::DefInit>(Arg))
+      if (Def->getDef()->isSubClassOf("RISCVExtension"))
+        Out.insert(getExtensionName(Def->getDef()));
+  }
+}
+
 /// This function interates over instruction's predicates and selects only
 /// RISC-V extension predicates from them.
 /// \param [in] InstructionPredicates
@@ -46,21 +63,17 @@ getExtensionPredicatesFromInstructionPredicates(
           llvm::PrintFatalError(Predicate->getLoc(),
                                 "Condition has zero arguments!");
 
-        return llvm::all_of(Condition->getArgs(), [](const llvm::Init *Arg) {
-          return llvm::isa<llvm::DefInit>(Arg) &&
-                 llvm::cast<llvm::DefInit>(Arg)->getDef()->isSubClassOf(
-                     "RISCVExtension");
-        });
+        llvm::DenseSet<llvm::StringRef> Extensions{};
+        collectRISCVExtensionsFromDag(Condition, Extensions);
+        return !Extensions.empty();
       });
   return ExtensionPredicates;
 }
 
 /// Parse RISC-V extension predicate.
 /// \param [in] ExtensionPredicate
-///     Currently RISC-V extension predicate may have one of the 2 condition
-///     format:
-///       * any_of with several arguments (see HasStdExtAOrZaamo)
-///       * all_of with one argument (see HasStdExtA)
+///     RISC-V extension predicate, possibly a nested combination of
+///     any_of / all_of / none_of.
 /// \return
 ///     Vector of extension's names related by an any_of relationship (so called
 ///     ExtensionGroup).
@@ -69,33 +82,13 @@ static std::vector<llvm::StringRef> getExtensionGroupFromExtensionPredicate(
   const llvm::DagInit *Condition =
       ExtensionPredicate->getValueAsDag("AssemblerCondDag");
 
-  const llvm::DefInit *Operator =
-      llvm::dyn_cast<llvm::DefInit>(Condition->getOperator());
-  if (!Operator)
-    llvm::PrintFatalError(ExtensionPredicate->getLoc(), "Invalid Operator!");
+  llvm::DenseSet<llvm::StringRef> Extensions{};
+  collectRISCVExtensionsFromDag(Condition, Extensions);
 
-  llvm::StringRef CombineType = Operator->getDef()->getName();
-  if (CombineType == "any_of") {
-    std::vector<llvm::StringRef> ExtensionGroup{};
-    llvm::transform(Condition->getArgs(), std::back_inserter(ExtensionGroup),
-                    [](const llvm::Init *Arg) {
-                      return getExtensionName(
-                          llvm::cast<llvm::DefInit>(Arg)->getDef());
-                    });
-    return ExtensionGroup;
-  }
-
-  if (CombineType == "all_of") {
-    if (Condition->getNumArgs() != 1)
-      llvm::PrintFatalError(ExtensionPredicate->getLoc(),
-                            "Invalid \"all_of\" condition!");
-    return std::vector<llvm::StringRef>{getExtensionName(
-        llvm::cast<llvm::DefInit>(Condition->getArg(0))->getDef())};
-  }
-
-  llvm::PrintFatalError(
-      ExtensionPredicate->getLoc(),
-      "Invalid CombineType! (should be \"any_of\" or \"all_of\")");
+  std::vector<llvm::StringRef> ExtensionGroup(Extensions.begin(),
+                                              Extensions.end());
+  llvm::sort(ExtensionGroup);
+  return ExtensionGroup;
 }
 
 /// Get ExtensionGroups (see GetExtensionGroupFromExtensionPredicate
@@ -200,6 +193,15 @@ static void emitRISCVExtensionsForInstr(const llvm::Record *Instr,
   // TODO: Get rid of this!
   if (Instr->getName() == "CLZ") {
     OS << "\"zbb\"";
+    return;
+  }
+
+  // PREFETCH_* are Zicbop hints but, per psABI (riscv-elf-psabi-doc#474), carry
+  // no extension predicate so that they always assemble. Categorize them under
+  // Zicbop rather than within the base "i" extension.
+  if (Instr->getName() == "PREFETCH_I" || Instr->getName() == "PREFETCH_R" ||
+      Instr->getName() == "PREFETCH_W") {
+    OS << "\"zicbop\"";
     return;
   }
 

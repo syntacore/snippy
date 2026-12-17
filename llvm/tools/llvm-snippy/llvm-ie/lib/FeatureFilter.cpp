@@ -19,28 +19,22 @@
 using namespace llvm;
 
 static std::vector<std::string> getEnabledFeatureOptions() {
-  StringMap<cl::Option *> &Options = cl::getRegisteredOptions();
+  auto &Options = cl::getRegisteredOptions();
 
-  using MapEntryRef =
-      std::reference_wrapper<StringMap<cl::Option *>::MapEntryTy>;
-  std::vector<MapEntryRef> EnabledFeatureOpts{};
+  std::vector<cl::Option *> EnabledFeatureOpts{};
 
-  llvm::copy_if(Options, std::back_inserter(EnabledFeatureOpts),
-                [](auto &&Entry) {
-                  cl::Option *Option = Entry.getValue();
-                  if (!llvm::is_contained(Option->Categories,
-                                          &opts::FeatureOptionsCategory))
-                    return false;
-                  cl::opt<bool> *Opt = static_cast<cl::opt<bool> *>(Option);
-                  return Opt->getValue();
-                });
+  for (auto &Entry : Options) {
+    cl::Option *Option = Entry.second;
+    if (!llvm::is_contained(Option->Categories, &opts::FeatureOptionsCategory))
+      continue;
+    cl::opt<bool> *Opt = static_cast<cl::opt<bool> *>(Option);
+    if (Opt->getValue())
+      EnabledFeatureOpts.push_back(Option);
+  }
 
   std::vector<std::string> OptNames{};
   llvm::transform(EnabledFeatureOpts, std::back_inserter(OptNames),
-                  [](auto &&Entry) {
-                    cl::Option *Option = Entry.get().getValue();
-                    return Option->ArgStr.str();
-                  });
+                  [](cl::Option *Option) { return Option->ArgStr.str(); });
   return OptNames;
 }
 

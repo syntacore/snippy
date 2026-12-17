@@ -30,9 +30,9 @@ add_llvm_library(LLVMSnippyConfig
     )
 
 set(LLVM_TARGET_DEFINITIONS Options.td)
-tablegen(SNIPPY SnippyConfigOptions.inc -gen-options -I
+tablegen_internal(SNIPPY SnippyConfigOptions.inc -gen-options -I
          ${LLVM_SNIPPY_HEADERS_DIR})
-tablegen(SNIPPY SnippyConfigOptionsStruct.inc -gen-options-struct -I
+tablegen_internal(SNIPPY SnippyConfigOptionsStruct.inc -gen-options-struct -I
          ${LLVM_SNIPPY_HEADERS_DIR})
 add_public_tablegen_target(LLVMSnippyConfigOptionsTableGen)
 add_dependencies(SnippyHeaders LLVMSnippyConfigOptionsTableGen)

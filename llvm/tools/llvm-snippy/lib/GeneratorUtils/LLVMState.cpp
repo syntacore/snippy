@@ -170,9 +170,9 @@ Expected<LLVMState> LLVMState::create(const SelectedTargetInfo &TargetInfo) {
         llvm::formatv("No snippy target for {0}", TheTriple.normalize()));
 
   const Target &T = TM->getTarget();
-  const auto *STI = TM->getMCSubtargetInfo();
+  const auto &STI = TM->getMCSubtargetInfo();
 
-  if (auto &CPU = TargetInfo.CPU; !CPU.empty() && !STI->isCPUStringValid(CPU))
+  if (auto &CPU = TargetInfo.CPU; !CPU.empty() && !STI.isCPUStringValid(CPU))
     return makeFailure(
         Errc::InvalidConfiguration,
         llvm::formatv("cpu '{0}' is not valid for the specified subtarget",
@@ -185,7 +185,7 @@ Expected<LLVMState> LLVMState::create(const SelectedTargetInfo &TargetInfo) {
   auto CodeEmitter =
       std::unique_ptr<MCCodeEmitter>(T.createMCCodeEmitter(*MCII, *MCCtx));
   auto Disassembler =
-      std::unique_ptr<MCDisassembler>(T.createMCDisassembler(*STI, *MCCtx));
+      std::unique_ptr<MCDisassembler>(T.createMCDisassembler(STI, *MCCtx));
   TM->Options.UniqueBasicBlockSectionNames = 1;
 
   return LLVMState(SnippyTgt, std::move(TM), std::move(MCCtx),
@@ -222,7 +222,7 @@ MCInstPrinter &LLVMState::getInstPrinter() const {
   assert(TheTargetMachine);
   auto &TM = *TheTargetMachine;
   const Target &T = TM.getTarget();
-  auto &AsmInfo = *TM.getMCAsmInfo();
+  auto &AsmInfo = TM.getMCAsmInfo();
 
   TheInstPrinter.reset(
       T.createMCInstPrinter(TM.getTargetTriple(), AsmInfo.getAssemblerDialect(),
