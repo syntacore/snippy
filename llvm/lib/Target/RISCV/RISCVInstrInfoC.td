@@ -579,6 +579,64 @@ def C_NOP_HINT : RVInst16CI<0b000, OPC_C1, (outs), (ins simm6nonzero:$imm),
   let rd = 0;
 }
 
+// Hint (gpr x0) pseudo variants of the compressed instructions above. These
+// were historically exposed as their own opcodes; the upstream merge removed
+// them, but llvm-snippy configs still reference them. Keep them as pseudos that
+// expand to the real (encodable) compressed forms so that llvm-snippy can
+// generate them and the resulting code assembles to the same hint encodings.
+//
+// NOTE: the expansion DAG operands must match the target instruction's declared
+// operand types exactly, so the forced-x0 positions are spelled as literal X0
+// rather than an X0-restricted register class.
+def C_ADDI_HINT_IMM_ZERO : Pseudo<(outs GPRNoX0:$rd_wb), (ins GPRNoX0:$rd), []>,
+                           PseudoInstExpansion<(C_ADDI GPRNoX0:$rd_wb, GPRNoX0:$rd, 0)> {
+  let Constraints = "$rd = $rd_wb";
+  // "c.addi $rd, 0"
+}
+
+def C_LI_HINT : Pseudo<(outs), (ins simm6:$imm), []>,
+                PseudoInstExpansion<(C_LI X0, simm6:$imm)> {
+  // "c.li x0, $imm"
+}
+
+def C_LUI_HINT : Pseudo<(outs), (ins c_lui_imm:$imm), []>,
+                 PseudoInstExpansion<(C_LUI X0, c_lui_imm:$imm)> {
+  // "c.lui x0, $imm"
+}
+
+def C_MV_HINT : Pseudo<(outs), (ins GPRNoX0:$rs2), []>,
+                PseudoInstExpansion<(C_MV X0, GPRNoX0:$rs2)> {
+  // "c.mv x0, $rs2"
+}
+
+def C_ADD_HINT : Pseudo<(outs), (ins GPRNoX0:$rs2), []>,
+                 PseudoInstExpansion<(C_ADD X0, X0, GPRNoX0:$rs2)> {
+  // "c.add x0, x0, $rs2"
+}
+
+def C_SLLI_HINT : Pseudo<(outs), (ins uimmlog2xlen:$imm), []>,
+                  PseudoInstExpansion<(C_SLLI X0, X0, uimmlog2xlen:$imm)> {
+  // "c.slli x0, $imm"
+}
+
+def C_SLLI64_HINT : Pseudo<(outs GPR:$rd_wb), (ins GPR:$rd), []>,
+                    PseudoInstExpansion<(C_SLLI GPR:$rd_wb, GPR:$rd, 0)> {
+  let Constraints = "$rd = $rd_wb";
+  // "c.slli64 $rd"
+}
+
+def C_SRLI64_HINT : Pseudo<(outs GPRC:$rd), (ins GPRC:$rs1), []>,
+                    PseudoInstExpansion<(C_SRLI GPRC:$rd, GPRC:$rs1, 0)> {
+  let Constraints = "$rs1 = $rd";
+  // "c.srli64 $rs1"
+}
+
+def C_SRAI64_HINT : Pseudo<(outs GPRC:$rd), (ins GPRC:$rs1), []>,
+                    PseudoInstExpansion<(C_SRAI GPRC:$rd, GPRC:$rs1, 0)> {
+  let Constraints = "$rs1 = $rd";
+  // "c.srai64 $rs1"
+}
+
 } // Predicates = [HasStdExtZca], hasSideEffects = 0, mayLoad = 0,
   // mayStore = 0
 

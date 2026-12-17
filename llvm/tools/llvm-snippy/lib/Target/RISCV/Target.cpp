@@ -1580,6 +1580,18 @@ public:
     // Users should use CM_JT
     case RISCV::PseudoSnippyCM_JT:
     case RISCV::PseudoNOP:
+    // Hint variants of compressed instructions. These expand to the real
+    // encodable compressed forms (see RISCVInstrInfoC.td), so it is safe to let
+    // llvm-snippy generate them.
+    case RISCV::C_ADDI_HINT_IMM_ZERO:
+    case RISCV::C_LI_HINT:
+    case RISCV::C_LUI_HINT:
+    case RISCV::C_MV_HINT:
+    case RISCV::C_ADD_HINT:
+    case RISCV::C_SLLI_HINT:
+    case RISCV::C_SLLI64_HINT:
+    case RISCV::C_SRLI64_HINT:
+    case RISCV::C_SRAI64_HINT:
       return true;
     default:
       return false;
