@@ -426,12 +426,15 @@ void selectConcreteOffsets(
           auto &Tgt = ProgCtx.getLLVMState().getSnippyTarget();
           auto Concrete = Tgt.generateTargetOperand(
               InstrDesc, Idx, Operand.getImm(), ProgCtx, Cfg);
-          // Some targets concretize a "immediate" operand into a register
+          // Some targets concretize an "immediate" operand into a register
           // (e.g. the RVV vmask operand becomes the V0 register). In that case
-          // the returned operand is not an immediate, so keep the original
-          // preselection instead of inspecting it with getImm().
+          // the returned operand is not an immediate, so clear the preselection
+          // back to unset instead of keeping the original range: keeping the
+          // range here would trip the single-value assertion in
+          // getOffsetImmediate(), and emission (pregenerateOneOperand) legally
+          // re-derives the register from an unset operand.
           if (!Concrete.isImm())
-            return Operand;
+            return planning::PreselectedOpInfo{};
           return StridedImmediate(Concrete.getImm(), Concrete.getImm(),
                                   Operand.getImm().getStride());
         }
