@@ -18,4 +18,4 @@ histogram:
 # CHECK-COUNT-3: NTL_P1{{.*[[:space:]].*}}LB
 
 # COM: check non-pair LB
-# CHECK-COUNT-3: $[[REG:[a-z0-9]+]] = ADDI $[[REG]], {{-?[[:digit:]]+}}, pcsections <0x{{[[:xdigit:]]+}}>{{[[:space:]].*}}$x{{[[:digit:]]+}} = LB $[[REG]]
+# CHECK-COUNT-3: $[[REG:[a-z0-9]+]] = ADDI $[[REG]], {{-?[[:digit:]]+}}, pcsections !{{[[:digit:]]+}}{{[[:space:]].*}}$x{{[[:digit:]]+}} = LB $[[REG]]
