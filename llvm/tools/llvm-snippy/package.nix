@@ -32,6 +32,8 @@ stdenv.mkDerivation (finalAttrs: {
         "llvm/include"
         "llvm/lib"
         "llvm/projects"
+        "llvm/test/FileCheck"
+        "llvm/test/TableGen"
         "llvm/test/lit.cfg.py"
         "llvm/test/lit.site.cfg.py.in"
         "llvm/test/Unit"
@@ -42,6 +44,7 @@ stdenv.mkDerivation (finalAttrs: {
         "llvm/utils"
         "third-party"
         "libunwind"
+        "libc"
       ]
     )) (lib.fileset.fileFilter (file: file.hasExt "nix") root);
   };
