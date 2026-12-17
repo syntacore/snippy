@@ -34,8 +34,11 @@
 #include "llvm/MC/MCInstBuilder.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/CommandLine.h"
 
 using namespace llvm;
+
+extern cl::opt<bool> NoAutomaticCompression;
 
 #define GEN_CHECK_COMPRESS_INSTR
 #include "RISCVGenCompressInstEmitter.inc"
@@ -2117,7 +2120,8 @@ unsigned RISCVInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
 
 bool CompressionEnabled =
       !((MI.getAsmPrinterFlags() & RISCV::DoNotCompress) ||
-        STI.hasFeature(RISCV::FeatureExactAssembly));
+        STI.hasFeature(RISCV::FeatureExactAssembly) ||
+        NoAutomaticCompression.getValue());
 
   if (requiresNTLHint(MI)) {
     if (STI.hasStdExtZca()) {

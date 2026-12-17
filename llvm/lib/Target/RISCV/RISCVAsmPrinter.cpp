@@ -56,6 +56,11 @@ using namespace llvm;
 STATISTIC(RISCVNumInstrsCompressed,
           "Number of RISC-V Compressed instructions emitted");
 
+cl::opt<bool>
+    NoAutomaticCompression("riscv-no-automatic-compression", cl::init(false),
+                           cl::Hidden,
+                           cl::desc("Don't try to compress all instructions."));
+
 namespace {
 class RISCVAsmPrinter : public AsmPrinter {
 public:
@@ -286,6 +291,11 @@ void RISCVAsmPrinter::LowerSTATEPOINT(MCStreamer &OutStreamer, StackMaps &SM,
 
 bool RISCVAsmPrinter::EmitToStreamer(MCStreamer &S, const MCInst &Inst,
                                      const MCSubtargetInfo &SubtargetInfo) {
+  if (NoAutomaticCompression.getValue()) {
+    S.emitInstruction(Inst, SubtargetInfo);
+    return false;
+  }
+
   MCInst CInst;
   bool Res = RISCVRVC::compress(CInst, Inst, SubtargetInfo);
   if ((Inst.getFlags() & RISCV::DoNotCompress) ||
@@ -1339,6 +1349,9 @@ static bool lowerRISCVVMachineInstrToMCInst(const MachineInstr *MI,
 }
 
 void RISCVAsmPrinter::lowerToMCInst(const MachineInstr *MI, MCInst &OutMI) {
+  if (MI->getAsmPrinterFlags() & RISCV::DoNotCompress)
+    OutMI.setFlags(OutMI.getFlags() | RISCV::DoNotCompress);
+
   if (lowerRISCVVMachineInstrToMCInst(MI, OutMI, STI))
     return;
 
