@@ -15,34 +15,34 @@ options:
 histogram:
   - [LR_D, 1.0]
   - [LR_D_AQ, 1.0]
-  - [LR_D_AQ_RL, 1.0]
+  - [LR_D_AQRL, 1.0]
   - [LR_D_RL, 1.0]
   - [LR_W, 1.0]
   - [LR_W_AQ, 1.0]
-  - [LR_W_AQ_RL, 1.0]
+  - [LR_W_AQRL, 1.0]
   - [LR_W_RL, 1.0]
   - [SC_D, 1.0]
   - [SC_D_AQ, 1.0]
-  - [SC_D_AQ_RL, 1.0]
+  - [SC_D_AQRL, 1.0]
   - [SC_D_RL, 1.0]
   - [SC_W, 1.0]
   - [SC_W_AQ, 1.0]
-  - [SC_W_AQ_RL, 1.0]
+  - [SC_W_AQRL, 1.0]
   - [SC_W_RL, 1.0]
 
 # CHECK-DAG: LR_D
 # CHECK-DAG: LR_D_AQ
-# CHECK-DAG: LR_D_AQ_RL
+# CHECK-DAG: LR_D_AQRL
 # CHECK-DAG: LR_D_RL
 # CHECK-DAG: LR_W
 # CHECK-DAG: LR_W_AQ
-# CHECK-DAG: LR_W_AQ_RL
+# CHECK-DAG: LR_W_AQRL
 # CHECK-DAG: LR_W_RL
 # CHECK-DAG: SC_D
 # CHECK-DAG: SC_D_AQ
-# CHECK-DAG: SC_D_AQ_RL
+# CHECK-DAG: SC_D_AQRL
 # CHECK-DAG: SC_D_RL
 # CHECK-DAG: SC_W
 # CHECK-DAG: SC_W_AQ
-# CHECK-DAG: SC_W_AQ_RL
+# CHECK-DAG: SC_W_AQRL
 # CHECK-DAG: SC_W_RL
