@@ -13,34 +13,32 @@
 //===----------------------------------------------------------------------===//
 
 #include "clang/Analysis/FlowSensitive/DataflowAnalysisContext.h"
+#include "clang/AST/Type.h"
 #include "clang/Analysis/FlowSensitive/ASTOps.h"
 #include "clang/Analysis/FlowSensitive/Formula.h"
 #include "clang/Analysis/FlowSensitive/Logger.h"
 #include "clang/Analysis/FlowSensitive/SimplifyConstraints.h"
 #include "clang/Analysis/FlowSensitive/Value.h"
+#include "clang/Basic/LLVM.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SetOperations.h"
 #include "llvm/ADT/SetVector.h"
-#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
+#include "llvm/Support/Process.h"
 #include "llvm/Support/raw_ostream.h"
 #include <cassert>
 #include <memory>
+#include <stack>
 #include <string>
 #include <utility>
 #include <vector>
 
-static llvm::cl::opt<std::string> DataflowLog(
-    "dataflow-log", llvm::cl::Hidden, llvm::cl::ValueOptional,
-    llvm::cl::desc("Emit log of dataflow analysis. With no arg, writes textual "
-                   "log to stderr. With an arg, writes HTML logs under the "
-                   "specified directory (one per analyzed function)."));
-
 namespace clang {
 namespace dataflow {
 
-FieldSet DataflowAnalysisContext::getModeledFields(QualType Type) {
+FieldSet DataflowAnalysisContext::computeModeledFields(QualType Type) {
   // During context-sensitive analysis, a struct may be allocated in one
   // function, but its field accessed in a function lower in the stack than
   // the allocation. Since we only collect fields used in the function where
@@ -54,8 +52,17 @@ FieldSet DataflowAnalysisContext::getModeledFields(QualType Type) {
   return llvm::set_intersection(getObjectFields(Type), ModeledFields);
 }
 
+const FieldSet &DataflowAnalysisContext::getModeledFields(QualType Type) {
+  QualType CanonicalType = Type.getCanonicalType().getUnqualifiedType();
+  std::unique_ptr<FieldSet> &Fields = CachedModeledFields[CanonicalType];
+  if (Fields == nullptr)
+    Fields = std::make_unique<FieldSet>(computeModeledFields(CanonicalType));
+  return *Fields;
+}
+
 void DataflowAnalysisContext::addModeledFields(const FieldSet &Fields) {
   ModeledFields.set_union(Fields);
+  CachedModeledFields.clear();
 }
 
 StorageLocation &DataflowAnalysisContext::createStorageLocation(QualType Type) {
@@ -83,7 +90,8 @@ StorageLocation &DataflowAnalysisContext::createStorageLocation(QualType Type) {
 // Returns the keys for a given `StringMap`.
 // Can't use `StringSet` as the return type as it doesn't support `operator==`.
 template <typename T>
-static llvm::DenseSet<llvm::StringRef> getKeys(const llvm::StringMap<T> &Map) {
+[[maybe_unused]] static llvm::DenseSet<llvm::StringRef>
+getKeys(const llvm::StringMap<T> &Map) {
   return llvm::DenseSet<llvm::StringRef>(llvm::from_range, Map.keys());
 }
 
@@ -208,6 +216,24 @@ bool DataflowAnalysisContext::equivalentFormulas(const Formula &Val1,
   return isUnsatisfiable(std::move(Constraints));
 }
 
+llvm::DenseSet<Atom> DataflowAnalysisContext::collectDependencies(
+    llvm::DenseSet<Atom> Tokens) const {
+  // Use a worklist algorithm, with `Remaining` holding the worklist and
+  // `Tokens` tracking which atoms have already been added to the worklist.
+  std::vector<Atom> Remaining(Tokens.begin(), Tokens.end());
+  while (!Remaining.empty()) {
+    Atom CurrentToken = Remaining.back();
+    Remaining.pop_back();
+    if (auto DepsIt = FlowConditionDeps.find(CurrentToken);
+        DepsIt != FlowConditionDeps.end())
+      for (Atom A : DepsIt->second)
+        if (Tokens.insert(A).second)
+          Remaining.push_back(A);
+  }
+
+  return Tokens;
+}
+
 void DataflowAnalysisContext::addTransitiveFlowConditionConstraints(
     Atom Token, llvm::SetVector<const Formula *> &Constraints) {
   llvm::DenseSet<Atom> AddedTokens;
@@ -224,6 +250,8 @@ void DataflowAnalysisContext::addTransitiveFlowConditionConstraints(
 
     auto ConstraintsIt = FlowConditionConstraints.find(Token);
     if (ConstraintsIt == FlowConditionConstraints.end()) {
+      // The flow condition is unconstrained. Just add the atom directly, which
+      // is equivalent to asserting it is true.
       Constraints.insert(&arena().makeAtomRef(Token));
     } else {
       // Bind flow condition token via `iff` to its set of constraints:
@@ -237,6 +265,75 @@ void DataflowAnalysisContext::addTransitiveFlowConditionConstraints(
       for (Atom A : DepsIt->second)
         Remaining.push_back(A);
   }
+}
+
+static void getReferencedAtoms(const Formula &F,
+                               llvm::DenseSet<dataflow::Atom> &Refs) {
+  // Avoid recursion to avoid stack overflows from very large formulas.
+  // The shape of the tree structure for very large formulas is such that there
+  // are at most 2 children from any node, but there may be many generations.
+  std::stack<const Formula *> WorkList;
+  WorkList.push(&F);
+
+  while (!WorkList.empty()) {
+    const Formula *Current = WorkList.top();
+    WorkList.pop();
+    switch (Current->kind()) {
+    case Formula::AtomRef:
+      Refs.insert(Current->getAtom());
+      break;
+    case Formula::Literal:
+      break;
+    case Formula::Not:
+      WorkList.push(Current->operands()[0]);
+      break;
+    case Formula::And:
+    case Formula::Or:
+    case Formula::Implies:
+    case Formula::Equal:
+      ArrayRef<const Formula *> Operands = Current->operands();
+      WorkList.push(Operands[0]);
+      WorkList.push(Operands[1]);
+      break;
+    }
+  }
+}
+
+SimpleLogicalContext DataflowAnalysisContext::exportLogicalContext(
+    llvm::DenseSet<dataflow::Atom> TargetTokens) const {
+  SimpleLogicalContext LC;
+
+  // Copy `Invariant` even if it is null, to initialize the field.
+  LC.Invariant = Invariant;
+  if (Invariant != nullptr)
+    getReferencedAtoms(*Invariant, TargetTokens);
+
+  llvm::DenseSet<dataflow::Atom> Dependencies =
+      collectDependencies(std::move(TargetTokens));
+
+  for (dataflow::Atom Token : Dependencies) {
+    // Only process the token if it is constrained. Unconstrained tokens don't
+    // have dependencies.
+    const Formula *Constraints = FlowConditionConstraints.lookup(Token);
+    if (Constraints == nullptr)
+      continue;
+    LC.TokenDefs[Token] = Constraints;
+
+    if (auto DepsIt = FlowConditionDeps.find(Token);
+        DepsIt != FlowConditionDeps.end())
+      LC.TokenDeps[Token] = DepsIt->second;
+  }
+
+  return LC;
+}
+
+void DataflowAnalysisContext::initLogicalContext(SimpleLogicalContext LC) {
+  Invariant = LC.Invariant;
+  FlowConditionConstraints = std::move(LC.TokenDefs);
+  // TODO: The dependencies in `LC.TokenDeps` can be reconstructed from
+  // `LC.TokenDefs`. Give the caller the option to reconstruct, rather than
+  // providing them directly, to save caller space (memory/disk).
+  FlowConditionDeps = std::move(LC.TokenDeps);
 }
 
 static void printAtomList(const llvm::SmallVector<Atom> &Atoms,
@@ -309,11 +406,17 @@ DataflowAnalysisContext::getAdornedCFG(const FunctionDecl *F) {
   return nullptr;
 }
 
-static std::unique_ptr<Logger> makeLoggerFromCommandLine() {
-  if (DataflowLog.empty())
+// CLANG_DATAFLOW_LOG=- writes a textual log to stderr. CLANG_DATAFLOW_LOG=<dir>
+// writes HTML logs under <dir>, one per analyzed function.
+static std::unique_ptr<Logger> makeLoggerFromEnv() {
+  std::optional<std::string> Env =
+      llvm::sys::Process::GetEnv("CLANG_DATAFLOW_LOG");
+  if (!Env || Env->empty())
+    return nullptr;
+  if (*Env == "-")
     return Logger::textual(llvm::errs());
 
-  llvm::StringRef Dir = DataflowLog;
+  llvm::StringRef Dir = *Env;
   if (auto EC = llvm::sys::fs::create_directories(Dir))
     llvm::errs() << "Failed to create log dir: " << EC.message() << "\n";
   // All analysis runs within a process will log to the same directory.
@@ -341,17 +444,11 @@ DataflowAnalysisContext::DataflowAnalysisContext(
     Solver &S, std::unique_ptr<Solver> &&OwnedSolver, Options Opts)
     : S(S), OwnedSolver(std::move(OwnedSolver)), A(std::make_unique<Arena>()),
       Opts(Opts) {
-  // If the -dataflow-log command-line flag was set, synthesize a logger.
-  // This is ugly but provides a uniform method for ad-hoc debugging dataflow-
-  // based tools.
+  // If CLANG_DATAFLOW_LOG is set, synthesize a logger. This is ugly but
+  // provides a uniform method for ad-hoc debugging dataflow-based tools.
   if (Opts.Log == nullptr) {
-    if (DataflowLog.getNumOccurrences() > 0) {
-      LogOwner = makeLoggerFromCommandLine();
-      this->Opts.Log = LogOwner.get();
-      // FIXME: if the flag is given a value, write an HTML log to a file.
-    } else {
-      this->Opts.Log = &Logger::null();
-    }
+    LogOwner = makeLoggerFromEnv();
+    this->Opts.Log = LogOwner ? LogOwner.get() : &Logger::null();
   }
 }
 

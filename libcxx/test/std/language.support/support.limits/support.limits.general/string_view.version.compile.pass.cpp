@@ -32,6 +32,10 @@
 #    error "__cpp_lib_freestanding_string_view should not be defined before c++26"
 #  endif
 
+#  ifdef __cpp_lib_hardened_basic_string_view
+#    error "__cpp_lib_hardened_basic_string_view should not be defined before c++26"
+#  endif
+
 #  ifdef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should not be defined before c++20"
 #  endif
@@ -40,8 +44,16 @@
 #    error "__cpp_lib_string_contains should not be defined before c++23"
 #  endif
 
+#  ifdef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should not be defined before c++26"
+#  endif
+
 #  ifdef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should not be defined before c++17"
+#  endif
+
+#  ifdef __cpp_lib_structural_types
+#    error "__cpp_lib_structural_types should not be defined before c++26"
 #  endif
 
 #elif TEST_STD_VER == 14
@@ -58,6 +70,10 @@
 #    error "__cpp_lib_freestanding_string_view should not be defined before c++26"
 #  endif
 
+#  ifdef __cpp_lib_hardened_basic_string_view
+#    error "__cpp_lib_hardened_basic_string_view should not be defined before c++26"
+#  endif
+
 #  ifdef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should not be defined before c++20"
 #  endif
@@ -66,8 +82,16 @@
 #    error "__cpp_lib_string_contains should not be defined before c++23"
 #  endif
 
+#  ifdef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should not be defined before c++26"
+#  endif
+
 #  ifdef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should not be defined before c++17"
+#  endif
+
+#  ifdef __cpp_lib_structural_types
+#    error "__cpp_lib_structural_types should not be defined before c++26"
 #  endif
 
 #elif TEST_STD_VER == 17
@@ -84,6 +108,10 @@
 #    error "__cpp_lib_freestanding_string_view should not be defined before c++26"
 #  endif
 
+#  ifdef __cpp_lib_hardened_basic_string_view
+#    error "__cpp_lib_hardened_basic_string_view should not be defined before c++26"
+#  endif
+
 #  ifdef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should not be defined before c++20"
 #  endif
@@ -92,11 +120,19 @@
 #    error "__cpp_lib_string_contains should not be defined before c++23"
 #  endif
 
+#  ifdef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should not be defined before c++26"
+#  endif
+
 #  ifndef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should be defined in c++17"
 #  endif
 #  if __cpp_lib_string_view != 201606L
 #    error "__cpp_lib_string_view should have the value 201606L in c++17"
+#  endif
+
+#  ifdef __cpp_lib_structural_types
+#    error "__cpp_lib_structural_types should not be defined before c++26"
 #  endif
 
 #elif TEST_STD_VER == 20
@@ -125,6 +161,10 @@
 #    error "__cpp_lib_freestanding_string_view should not be defined before c++26"
 #  endif
 
+#  ifdef __cpp_lib_hardened_basic_string_view
+#    error "__cpp_lib_hardened_basic_string_view should not be defined before c++26"
+#  endif
+
 #  ifndef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should be defined in c++20"
 #  endif
@@ -136,11 +176,19 @@
 #    error "__cpp_lib_string_contains should not be defined before c++23"
 #  endif
 
+#  ifdef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should not be defined before c++26"
+#  endif
+
 #  ifndef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should be defined in c++20"
 #  endif
 #  if __cpp_lib_string_view != 201803L
 #    error "__cpp_lib_string_view should have the value 201803L in c++20"
+#  endif
+
+#  ifdef __cpp_lib_structural_types
+#    error "__cpp_lib_structural_types should not be defined before c++26"
 #  endif
 
 #elif TEST_STD_VER == 23
@@ -169,6 +217,10 @@
 #    error "__cpp_lib_freestanding_string_view should not be defined before c++26"
 #  endif
 
+#  ifdef __cpp_lib_hardened_basic_string_view
+#    error "__cpp_lib_hardened_basic_string_view should not be defined before c++26"
+#  endif
+
 #  ifndef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should be defined in c++23"
 #  endif
@@ -183,6 +235,10 @@
 #    error "__cpp_lib_string_contains should have the value 202011L in c++23"
 #  endif
 
+#  ifdef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should not be defined before c++26"
+#  endif
+
 #  ifndef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should be defined in c++23"
 #  endif
@@ -190,7 +246,11 @@
 #    error "__cpp_lib_string_view should have the value 201803L in c++23"
 #  endif
 
-#elif TEST_STD_VER > 23
+#  ifdef __cpp_lib_structural_types
+#    error "__cpp_lib_structural_types should not be defined before c++26"
+#  endif
+
+#elif TEST_STD_VER == 26
 
 #  if defined(__cpp_char8_t)
 #    ifndef __cpp_lib_char8_t
@@ -225,6 +285,19 @@
 #    endif
 #  endif
 
+#  if !defined(_LIBCPP_VERSION)
+#    ifndef __cpp_lib_hardened_basic_string_view
+#      error "__cpp_lib_hardened_basic_string_view should be defined in c++26"
+#    endif
+#    if __cpp_lib_hardened_basic_string_view != 202502L
+#      error "__cpp_lib_hardened_basic_string_view should have the value 202502L in c++26"
+#    endif
+#  else
+#    ifdef __cpp_lib_hardened_basic_string_view
+#      error "__cpp_lib_hardened_basic_string_view should not be defined because it is unimplemented in libc++!"
+#    endif
+#  endif
+
 #  ifndef __cpp_lib_starts_ends_with
 #    error "__cpp_lib_starts_ends_with should be defined in c++26"
 #  endif
@@ -239,6 +312,13 @@
 #    error "__cpp_lib_string_contains should have the value 202011L in c++26"
 #  endif
 
+#  ifndef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should be defined in c++26"
+#  endif
+#  if __cpp_lib_string_subview != 202506L
+#    error "__cpp_lib_string_subview should have the value 202506L in c++26"
+#  endif
+
 #  ifndef __cpp_lib_string_view
 #    error "__cpp_lib_string_view should be defined in c++26"
 #  endif
@@ -246,7 +326,108 @@
 #    error "__cpp_lib_string_view should have the value 202403L in c++26"
 #  endif
 
-#endif // TEST_STD_VER > 23
+#  if !defined(_LIBCPP_VERSION)
+#    ifndef __cpp_lib_structural_types
+#      error "__cpp_lib_structural_types should be defined in c++26"
+#    endif
+#    if __cpp_lib_structural_types != 202611L
+#      error "__cpp_lib_structural_types should have the value 202611L in c++26"
+#    endif
+#  else
+#    ifdef __cpp_lib_structural_types
+#      error "__cpp_lib_structural_types should not be defined because it is unimplemented in libc++!"
+#    endif
+#  endif
+
+#elif TEST_STD_VER > 26
+
+#  if defined(__cpp_char8_t)
+#    ifndef __cpp_lib_char8_t
+#      error "__cpp_lib_char8_t should be defined in c++29"
+#    endif
+#    if __cpp_lib_char8_t != 201907L
+#      error "__cpp_lib_char8_t should have the value 201907L in c++29"
+#    endif
+#  else
+#    ifdef __cpp_lib_char8_t
+#      error "__cpp_lib_char8_t should not be defined when the requirement 'defined(__cpp_char8_t)' is not met!"
+#    endif
+#  endif
+
+#  ifndef __cpp_lib_constexpr_string_view
+#    error "__cpp_lib_constexpr_string_view should be defined in c++29"
+#  endif
+#  if __cpp_lib_constexpr_string_view != 201811L
+#    error "__cpp_lib_constexpr_string_view should have the value 201811L in c++29"
+#  endif
+
+#  if !defined(_LIBCPP_VERSION)
+#    ifndef __cpp_lib_freestanding_string_view
+#      error "__cpp_lib_freestanding_string_view should be defined in c++29"
+#    endif
+#    if __cpp_lib_freestanding_string_view != 202311L
+#      error "__cpp_lib_freestanding_string_view should have the value 202311L in c++29"
+#    endif
+#  else
+#    ifdef __cpp_lib_freestanding_string_view
+#      error "__cpp_lib_freestanding_string_view should not be defined because it is unimplemented in libc++!"
+#    endif
+#  endif
+
+#  if !defined(_LIBCPP_VERSION)
+#    ifndef __cpp_lib_hardened_basic_string_view
+#      error "__cpp_lib_hardened_basic_string_view should be defined in c++29"
+#    endif
+#    if __cpp_lib_hardened_basic_string_view != 202502L
+#      error "__cpp_lib_hardened_basic_string_view should have the value 202502L in c++29"
+#    endif
+#  else
+#    ifdef __cpp_lib_hardened_basic_string_view
+#      error "__cpp_lib_hardened_basic_string_view should not be defined because it is unimplemented in libc++!"
+#    endif
+#  endif
+
+#  ifndef __cpp_lib_starts_ends_with
+#    error "__cpp_lib_starts_ends_with should be defined in c++29"
+#  endif
+#  if __cpp_lib_starts_ends_with != 201711L
+#    error "__cpp_lib_starts_ends_with should have the value 201711L in c++29"
+#  endif
+
+#  ifndef __cpp_lib_string_contains
+#    error "__cpp_lib_string_contains should be defined in c++29"
+#  endif
+#  if __cpp_lib_string_contains != 202011L
+#    error "__cpp_lib_string_contains should have the value 202011L in c++29"
+#  endif
+
+#  ifndef __cpp_lib_string_subview
+#    error "__cpp_lib_string_subview should be defined in c++29"
+#  endif
+#  if __cpp_lib_string_subview != 202506L
+#    error "__cpp_lib_string_subview should have the value 202506L in c++29"
+#  endif
+
+#  ifndef __cpp_lib_string_view
+#    error "__cpp_lib_string_view should be defined in c++29"
+#  endif
+#  if __cpp_lib_string_view != 202403L
+#    error "__cpp_lib_string_view should have the value 202403L in c++29"
+#  endif
+
+#  if !defined(_LIBCPP_VERSION)
+#    ifndef __cpp_lib_structural_types
+#      error "__cpp_lib_structural_types should be defined in c++29"
+#    endif
+#    if __cpp_lib_structural_types != 202611L
+#      error "__cpp_lib_structural_types should have the value 202611L in c++29"
+#    endif
+#  else
+#    ifdef __cpp_lib_structural_types
+#      error "__cpp_lib_structural_types should not be defined because it is unimplemented in libc++!"
+#    endif
+#  endif
+
+#endif // TEST_STD_VER > 26
 
 // clang-format on
-

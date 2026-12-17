@@ -28,8 +28,6 @@ using namespace llvm;
 
 #define DEBUG_TYPE "mips16-registerinfo"
 
-Mips16RegisterInfo::Mips16RegisterInfo() = default;
-
 bool Mips16RegisterInfo::requiresRegisterScavenging
   (const MachineFunction &MF) const {
   return false;
@@ -50,8 +48,8 @@ bool Mips16RegisterInfo::saveScavengerRegister(
     Register Reg) const {
   DebugLoc DL;
   const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
-  TII.copyPhysReg(MBB, I, DL, Mips::T0, Reg, true);
-  TII.copyPhysReg(MBB, UseMI, DL, Reg, Mips::T0, true);
+  TII.copyPhysReg(MBB, I, DL, Mips::R8, Reg, true);
+  TII.copyPhysReg(MBB, UseMI, DL, Reg, Mips::R8, true);
   return true;
 }
 
@@ -92,7 +90,7 @@ void Mips16RegisterInfo::eliminateFI(MachineBasicBlock::iterator II,
   else {
     const TargetFrameLowering *TFI = MF.getSubtarget().getFrameLowering();
     if (TFI->hasFP(MF)) {
-      FrameReg = Mips::S0;
+      FrameReg = Mips::R16;
     }
     else {
       if ((MI.getNumOperands()> OpNo+2) && MI.getOperand(OpNo+2).isReg())

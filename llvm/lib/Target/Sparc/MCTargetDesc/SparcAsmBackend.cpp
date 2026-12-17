@@ -7,9 +7,11 @@
 //===----------------------------------------------------------------------===//
 
 #include "MCTargetDesc/SparcFixupKinds.h"
+#include "MCTargetDesc/SparcMCAsmInfo.h"
 #include "MCTargetDesc/SparcMCTargetDesc.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCAsmBackend.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCObjectWriter.h"
@@ -64,13 +66,28 @@ static unsigned adjustFixupValue(unsigned Kind, uint64_t Value) {
   case ELF::R_SPARC_HIX22:
     return (~Value >> 10) & 0x3fffff;
 
+  // In PIC mode the parser may map %hi to PC22/GOT22. An operand that folds to
+  // an absolute value emits no relocation and needs the %hi encoding.
   case ELF::R_SPARC_PC22:
   case ELF::R_SPARC_HI22:
+  case ELF::R_SPARC_GOT22:
   case ELF::R_SPARC_LM22:
     return (Value >> 10) & 0x3fffff;
 
+  case ELF::R_SPARC_22:
+    return Value & 0x3fffff;
+
   case Sparc::fixup_sparc_13:
     return Value & 0x1fff;
+
+  case ELF::R_SPARC_11:
+    return Value & 0x7ff;
+
+  case ELF::R_SPARC_10:
+    return Value & 0x3ff;
+
+  case ELF::R_SPARC_7:
+    return Value & 0x7f;
 
   case ELF::R_SPARC_5:
     return Value & 0x1f;
@@ -80,8 +97,11 @@ static unsigned adjustFixupValue(unsigned Kind, uint64_t Value) {
 
   case ELF::R_SPARC_PC10:
   case ELF::R_SPARC_LO10:
+  case ELF::R_SPARC_GOT10:
     return Value & 0x3ff;
 
+  case ELF::R_SPARC_H34:
+    return (Value >> 12) & 0x3fffff;
   case ELF::R_SPARC_H44:
     return (Value >> 22) & 0x3fffff;
   case ELF::R_SPARC_M44:
@@ -127,8 +147,7 @@ public:
   std::optional<MCFixupKind> getFixupKind(StringRef Name) const override;
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &Target,
-                  MutableArrayRef<char> Data, uint64_t Value,
-                  bool IsResolved) override;
+                  uint8_t *Data, uint64_t Value, bool IsResolved) override;
 
   bool writeNopData(raw_ostream &OS, uint64_t Count,
                     const MCSubtargetInfo *STI) const override {
@@ -209,6 +228,18 @@ MCFixupKindInfo SparcAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   case ELF::R_SPARC_PC10:
     Info = {"", 22, 10, 0};
     break;
+  case ELF::R_SPARC_7:
+    Info = {"", 25, 7, 0};
+    break;
+  case ELF::R_SPARC_10:
+    Info = {"", 22, 10, 0};
+    break;
+  case ELF::R_SPARC_11:
+    Info = {"", 21, 11, 0};
+    break;
+  case ELF::R_SPARC_22:
+    Info = {"", 10, 22, 0};
+    break;
   case ELF::R_SPARC_PC22:
     Info = {"", 10, 22, 0};
     break;
@@ -253,21 +284,39 @@ MCFixupKindInfo SparcAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
 }
 
 void SparcAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
-                                 const MCValue &Target,
-                                 MutableArrayRef<char> Data, uint64_t Value,
-                                 bool IsResolved) {
+                                 const MCValue &Target, uint8_t *Data,
+                                 uint64_t Value, bool IsResolved) {
   maybeAddReloc(F, Fixup, Target, Value, IsResolved);
   if (!IsResolved)
     return;
+
+  // A data relocation specifier asks for a relocation. Like GNU as, reject
+  // one whose operand folds to a constant instead of writing the constant.
+  switch (Target.getSpecifier()) {
+  case ELF::R_SPARC_DISP8:
+  case ELF::R_SPARC_DISP16:
+  case ELF::R_SPARC_DISP32:
+  case ELF::R_SPARC_DISP64:
+  case ELF::R_SPARC_PLT32:
+  case ELF::R_SPARC_PLT64:
+  case ELF::R_SPARC_TLS_DTPOFF32:
+  case ELF::R_SPARC_TLS_DTPOFF64:
+    getContext().reportError(
+        Fixup.getLoc(), "%" + Sparc::getSpecifierName(Target.getSpecifier()) +
+                            " cannot be applied to a constant");
+    return;
+  default:
+    break;
+  }
+
   Value = adjustFixupValue(Fixup.getKind(), Value);
 
   unsigned NumBytes = getFixupKindNumBytes(Fixup.getKind());
-  unsigned Offset = Fixup.getOffset();
   // For each byte of the fragment that the fixup touches, mask in the
   // bits from the fixup value.
   for (unsigned i = 0; i != NumBytes; ++i) {
     unsigned Idx = Endian == llvm::endianness::little ? i : (NumBytes - 1) - i;
-    Data[Offset + Idx] |= uint8_t((Value >> (i * 8)) & 0xff);
+    Data[Idx] |= uint8_t((Value >> (i * 8)) & 0xff);
   }
 }
 

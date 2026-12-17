@@ -1,18 +1,25 @@
-//===-- Resizable Monotonic HashTable ---------------------------*- C++ -*-===//
+//===----------------------------------------------------------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+///
+/// \file
+/// Resizable monotonic hash table implementation.
+///
+//===----------------------------------------------------------------------===//
 
 #ifndef LLVM_LIBC_SRC___SUPPORT_HASHTABLE_TABLE_H
 #define LLVM_LIBC_SRC___SUPPORT_HASHTABLE_TABLE_H
 
+#include "hdr/stdint_proxy.h"
 #include "hdr/types/ENTRY.h"
 #include "src/__support/CPP/bit.h" // bit_ceil
 #include "src/__support/CPP/new.h"
 #include "src/__support/HashTable/bitmask.h"
+#include "src/__support/alloc-checker.h"
 #include "src/__support/hash.h"
 #include "src/__support/macros/attributes.h"
 #include "src/__support/macros/config.h"
@@ -21,7 +28,6 @@
 #include "src/string/memory_utils/inline_strcmp.h"
 #include "src/string/string_utils.h"
 #include <stddef.h>
-#include <stdint.h>
 
 namespace LIBC_NAMESPACE_DECL {
 namespace internal {
@@ -207,10 +213,10 @@ private:
 
   LIBC_INLINE HashTable *grow() const {
     size_t hint = full_capacity() + 1;
-    HashState state = this->state;
+    HashState new_state = state;
     // migrate to a new random state
-    state.update(&hint, sizeof(hint));
-    HashTable *new_table = allocate(hint, state.finish());
+    new_state.update(&hint, sizeof(hint));
+    HashTable *new_table = allocate(hint, new_state.finish());
     // It is safe to call unsafe_insert() because we know that:
     // - the new table has enough capacity to hold all the entries
     // - there is no duplicate key in the old table
@@ -276,16 +282,16 @@ public:
 
     void *mem = operator new(total_size, std::align_val_t{table_alignment()},
                              ac);
+    if (LIBC_UNLIKELY(!ac))
+      return nullptr;
 
     HashTable *table = reinterpret_cast<HashTable *>(
         static_cast<uint8_t *>(mem) + align_boundary);
-    if (ac) {
-      table->entries_mask = entries - 1u;
-      table->available_slots = entries / 8 * 7;
-      table->state = HashState{randomness};
-      __builtin_memset(&table->control(0), 0x80, ctrl_sizes);
-      __builtin_memset(mem, 0, table->offset_from_entries());
-    }
+    table->entries_mask = entries - 1u;
+    table->available_slots = entries / 8 * 7;
+    table->state = HashState{randomness};
+    __builtin_memset(&table->control(0), 0x80, ctrl_sizes);
+    __builtin_memset(mem, 0, table->offset_from_entries());
     return table;
   }
 

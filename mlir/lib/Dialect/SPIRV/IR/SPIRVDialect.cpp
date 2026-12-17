@@ -29,6 +29,8 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/TypeSwitch.h"
 
+#include <optional>
+
 using namespace mlir;
 using namespace mlir::spirv;
 
@@ -92,11 +94,13 @@ struct SPIRVInlinerInterface : public DialectInlinerInterface {
   /// as necessary.
   void handleTerminator(Operation *op, Block *newDest) const final {
     if (auto returnOp = dyn_cast<spirv::ReturnOp>(op)) {
-      OpBuilder(op).create<spirv::BranchOp>(op->getLoc(), newDest);
+      auto builder = OpBuilder(op);
+      spirv::BranchOp::create(builder, op->getLoc(), newDest);
       op->erase();
     } else if (auto retValOp = dyn_cast<spirv::ReturnValueOp>(op)) {
-      OpBuilder(op).create<spirv::BranchOp>(retValOp->getLoc(), newDest,
-                                            retValOp->getOperands());
+      auto builder = OpBuilder(op);
+      spirv::BranchOp::create(builder, retValOp->getLoc(), newDest,
+                              retValOp->getOperands());
       op->erase();
     }
   }
@@ -125,12 +129,6 @@ void SPIRVDialect::initialize() {
   registerAttributes();
   registerTypes();
 
-  // Add SPIR-V ops.
-  addOperations<
-#define GET_OP_LIST
-#include "mlir/Dialect/SPIRV/IR/SPIRVOps.cpp.inc"
-      >();
-
   addInterfaces<SPIRVInlinerInterface>();
 
   // Allow unknown operations because SPIR-V is extensible.
@@ -139,7 +137,7 @@ void SPIRVDialect::initialize() {
 }
 
 std::string SPIRVDialect::getAttributeName(Decoration decoration) {
-  return llvm::convertToSnakeFromCamelCase(stringifyDecoration(decoration));
+  return getDecorationString(decoration);
 }
 
 //===----------------------------------------------------------------------===//
@@ -159,35 +157,65 @@ std::optional<unsigned> parseAndVerify<unsigned>(SPIRVDialect const &dialect,
                                                  DialectAsmParser &parser);
 
 static Type parseAndVerifyType(SPIRVDialect const &dialect,
-                               DialectAsmParser &parser) {
+                               DialectAsmParser &parser,
+                               bool allowFunctionType = false) {
   Type type;
   SMLoc typeLoc = parser.getCurrentLocation();
   if (parser.parseType(type))
     return Type();
 
-  // Allow SPIR-V dialect types
+  // Allow SPIR-V dialect types.
   if (&type.getDialect() == &dialect)
     return type;
 
-  // Check other allowed types
-  if (auto t = llvm::dyn_cast<FloatType>(type)) {
-    // TODO: All float types are allowed for now, but this should be fixed.
-  } else if (auto t = llvm::dyn_cast<IntegerType>(type)) {
+  // Check other allowed types.
+  if (auto t = dyn_cast<FunctionType>(type); t && allowFunctionType) {
+    if (t.getNumResults() > 1) {
+      parser.emitError(typeLoc, "function type must have at most one result");
+      return Type();
+    }
+    for (Type elementType :
+         llvm::concat<const Type>(t.getInputs(), t.getResults())) {
+      if (!isa<SPIRVType>(elementType)) {
+        parser.emitError(typeLoc, "cannot use ")
+            << elementType << " to compose SPIR-V types";
+        return Type();
+      }
+    }
+  } else if (auto t = dyn_cast<FloatType>(type)) {
+    if (!ScalarType::isValid(t)) {
+      parser.emitError(typeLoc,
+                       "only 8/16/32/64-bit float type allowed but found ")
+          << type;
+      return Type();
+    }
+  } else if (auto t = dyn_cast<IntegerType>(type)) {
     if (!ScalarType::isValid(t)) {
       parser.emitError(typeLoc,
                        "only 1/8/16/32/64-bit integer type allowed but found ")
           << type;
       return Type();
     }
-  } else if (auto t = llvm::dyn_cast<VectorType>(type)) {
+  } else if (auto t = dyn_cast<VectorType>(type)) {
     if (t.getRank() != 1) {
       parser.emitError(typeLoc, "only 1-D vector allowed but found ") << t;
+      return Type();
+    }
+    if (t.getNumElements() < 2) {
+      parser.emitError(typeLoc, "SPIR-V does not allow one-element vectors");
       return Type();
     }
     if (t.getNumElements() > 4) {
       parser.emitError(
           typeLoc, "vector length has to be less than or equal to 4 but found ")
           << t.getNumElements();
+      return Type();
+    }
+    if (!isa<ScalarType>(t.getElementType())) {
+      parser.emitError(
+          typeLoc,
+          "vector element type must be a SPIR-V scalar type but found ")
+          << t.getElementType();
       return Type();
     }
   } else if (auto t = dyn_cast<TensorArmType>(type)) {
@@ -213,7 +241,7 @@ static Type parseAndVerifyMatrixType(SPIRVDialect const &dialect,
   if (parser.parseType(type))
     return Type();
 
-  if (auto t = llvm::dyn_cast<VectorType>(type)) {
+  if (auto t = dyn_cast<VectorType>(type)) {
     if (t.getRank() != 1) {
       parser.emitError(typeLoc, "only 1-D vector allowed but found ") << t;
       return Type();
@@ -226,7 +254,7 @@ static Type parseAndVerifyMatrixType(SPIRVDialect const &dialect,
       return Type();
     }
 
-    if (!llvm::isa<FloatType>(t.getElementType())) {
+    if (!isa<FloatType>(t.getElementType())) {
       parser.emitError(typeLoc, "matrix columns' elements must be of "
                                 "Float type, got ")
           << t.getElementType();
@@ -249,10 +277,18 @@ static Type parseAndVerifySampledImageType(SPIRVDialect const &dialect,
   if (parser.parseType(type))
     return Type();
 
-  if (!llvm::isa<ImageType>(type)) {
+  auto imageType = dyn_cast<ImageType>(type);
+  if (!imageType) {
     parser.emitError(typeLoc,
                      "sampled image must be composed using image type, got ")
         << type;
+    return Type();
+  }
+
+  if (llvm::is_contained({Dim::SubpassData, Dim::Buffer}, imageType.getDim())) {
+    parser.emitError(
+        typeLoc, "sampled image Dim must not be SubpassData or Buffer, got ")
+        << stringifyDim(imageType.getDim());
     return Type();
   }
 
@@ -363,7 +399,9 @@ static Type parseCooperativeMatrixType(SPIRVDialect const &dialect,
   if (parser.parseGreater())
     return {};
 
-  return CooperativeMatrixType::get(elementTy, dims[0], dims[1], scope, use);
+  return CooperativeMatrixType::getChecked(
+      [&] { return parser.emitError(parser.getNameLoc()); },
+      elementTy.getContext(), elementTy, dims[0], dims[1], scope, use);
 }
 
 // tensor-arm-type ::=
@@ -426,7 +464,8 @@ static Type parsePointerType(SPIRVDialect const &dialect,
   if (parser.parseLess())
     return Type();
 
-  auto pointeeType = parseAndVerifyType(dialect, parser);
+  auto pointeeType =
+      parseAndVerifyType(dialect, parser, /*allowFunctionType=*/true);
   if (!pointeeType)
     return Type();
 
@@ -443,7 +482,31 @@ static Type parsePointerType(SPIRVDialect const &dialect,
   }
   if (parser.parseGreater())
     return Type();
-  return PointerType::get(pointeeType, *storageClass);
+  return PointerType::getChecked(
+      [&] { return parser.emitError(storageClassLoc); },
+      pointeeType.getContext(), pointeeType, *storageClass);
+}
+
+// untyped-pointer-type ::= `!spirv.untyped_ptr<` storage-class `>`
+static Type parseUntypedPointerType(SPIRVDialect const &dialect,
+                                    DialectAsmParser &parser) {
+  if (parser.parseLess())
+    return Type();
+
+  StringRef storageClassSpec;
+  SMLoc storageClassLoc = parser.getCurrentLocation();
+  if (parser.parseKeyword(&storageClassSpec))
+    return Type();
+
+  auto storageClass = symbolizeStorageClass(storageClassSpec);
+  if (!storageClass) {
+    parser.emitError(storageClassLoc, "unknown storage class: ")
+        << storageClassSpec;
+    return Type();
+  }
+  if (parser.parseGreater())
+    return Type();
+  return UntypedPointerType::get(dialect.getContext(), *storageClass);
 }
 
 // runtime-array-type ::= `!spirv.rtarray` `<` element-type
@@ -497,7 +560,9 @@ static Type parseMatrixType(SPIRVDialect const &dialect,
   if (parser.parseGreater())
     return Type();
 
-  return MatrixType::get(columnType, columnCount);
+  return MatrixType::getChecked(
+      [&] { return parser.emitError(parser.getNameLoc()); }, columnType,
+      columnCount);
 }
 
 // Specialize this function to parse each of the parameters that define an
@@ -608,7 +673,9 @@ static Type parseImageType(SPIRVDialect const &dialect,
 
   if (parser.parseGreater())
     return Type();
-  return ImageType::get(*value);
+  return ImageType::getChecked(
+      [&] { return parser.emitError(parser.getNameLoc()); },
+      std::get<0>(*value).getContext(), *value);
 }
 
 // sampledImage-type :: = `!spirv.sampledImage<` image-type `>`
@@ -665,19 +732,17 @@ static ParseResult parseStructMemberDecorations(
 
     // Parse member decoration value if it exists.
     if (succeeded(parser.parseOptionalEqual())) {
-      auto memberDecorationValue =
-          parseAndVerifyInteger<uint32_t>(dialect, parser);
-
-      if (!memberDecorationValue)
+      Attribute memberDecorationValue;
+      if (failed(parser.parseAttribute(memberDecorationValue)))
         return failure();
 
       memberDecorationInfo.emplace_back(
-          static_cast<uint32_t>(memberTypes.size() - 1), 1,
-          memberDecoration.value(), memberDecorationValue.value());
+          static_cast<uint32_t>(memberTypes.size() - 1),
+          memberDecoration.value(), memberDecorationValue);
     } else {
       memberDecorationInfo.emplace_back(
-          static_cast<uint32_t>(memberTypes.size() - 1), 0,
-          memberDecoration.value(), 0);
+          static_cast<uint32_t>(memberTypes.size() - 1),
+          memberDecoration.value(), UnitAttr::get(dialect.getContext()));
     }
     return success();
   };
@@ -693,7 +758,9 @@ static ParseResult parseStructMemberDecorations(
 //             `!spirv.struct<` (id `,`)?
 //                          `(`
 //                            (spirv-type (`[` struct-member-decoration `]`)?)*
-//                          `)>`
+//                          `)`
+//                            (`,` struct-decoration)?
+//                          `>`
 static Type parseStructType(SPIRVDialect const &dialect,
                             DialectAsmParser &parser) {
   // TODO: This function is quite lengthy. Break it down into smaller chunks.
@@ -753,6 +820,11 @@ static Type parseStructType(SPIRVDialect const &dialect,
     Type memberType;
     if (parser.parseType(memberType))
       return Type();
+    if (!isa<SPIRVType>(memberType)) {
+      parser.emitError(parser.getNameLoc(),
+                       "member type must be a valid SPIR-V type");
+      return Type();
+    }
     memberTypes.push_back(memberType);
 
     if (succeeded(parser.parseOptionalLSquare()))
@@ -767,17 +839,48 @@ static Type parseStructType(SPIRVDialect const &dialect,
     return Type();
   }
 
-  if (failed(parser.parseRParen()) || failed(parser.parseGreater()))
+  if (failed(parser.parseRParen()))
+    return Type();
+
+  SmallVector<StructType::StructDecorationInfo, 1> structDecorationInfo;
+
+  auto parseStructDecoration = [&]() {
+    std::optional<spirv::Decoration> decoration =
+        parseAndVerify<spirv::Decoration>(dialect, parser);
+    if (!decoration)
+      return failure();
+
+    // Parse decoration value if it exists.
+    if (succeeded(parser.parseOptionalEqual())) {
+      Attribute decorationValue;
+      if (failed(parser.parseAttribute(decorationValue)))
+        return failure();
+
+      structDecorationInfo.emplace_back(decoration.value(), decorationValue);
+    } else {
+      structDecorationInfo.emplace_back(decoration.value(),
+                                        UnitAttr::get(dialect.getContext()));
+    }
+    return success();
+  };
+
+  while (succeeded(parser.parseOptionalComma()))
+    if (failed(parseStructDecoration()))
+      return Type();
+
+  if (failed(parser.parseGreater()))
     return Type();
 
   if (!identifier.empty()) {
     if (failed(idStructTy.trySetBody(memberTypes, offsetInfo,
-                                     memberDecorationInfo)))
+                                     memberDecorationInfo,
+                                     structDecorationInfo)))
       return Type();
     return idStructTy;
   }
 
-  return StructType::get(memberTypes, offsetInfo, memberDecorationInfo);
+  return StructType::get(memberTypes, offsetInfo, memberDecorationInfo,
+                         structDecorationInfo);
 }
 
 // spirv-type ::= array-type
@@ -804,6 +907,12 @@ Type SPIRVDialect::parseType(DialectAsmParser &parser) const {
     return parseRuntimeArrayType(*this, parser);
   if (keyword == "sampled_image")
     return parseSampledImageType(*this, parser);
+  if (keyword == "sampler")
+    return SamplerType::get(getContext());
+  if (keyword == "named_barrier")
+    return NamedBarrierType::get(getContext());
+  if (keyword == "untyped_ptr")
+    return parseUntypedPointerType(*this, parser);
   if (keyword == "struct")
     return parseStructType(*this, parser);
   if (keyword == "matrix")
@@ -850,6 +959,16 @@ static void print(SampledImageType type, DialectAsmPrinter &os) {
   os << "sampled_image<" << type.getImageType() << ">";
 }
 
+static void print(SamplerType type, DialectAsmPrinter &os) { os << "sampler"; }
+
+static void print(NamedBarrierType type, DialectAsmPrinter &os) {
+  os << "named_barrier";
+}
+
+static void print(UntypedPointerType type, DialectAsmPrinter &os) {
+  os << "untyped_ptr<" << stringifyStorageClass(type.getStorageClass()) << ">";
+}
+
 static void print(StructType type, DialectAsmPrinter &os) {
   FailureOr<AsmPrinter::CyclicPrintReset> cyclicPrint;
 
@@ -882,8 +1001,9 @@ static void print(StructType type, DialectAsmPrinter &os) {
       }
       auto eachFn = [&os](spirv::StructType::MemberDecorationInfo decoration) {
         os << stringifyDecoration(decoration.decoration);
-        if (decoration.hasValue) {
-          os << "=" << decoration.decorationValue;
+        if (decoration.hasValue()) {
+          os << "=";
+          os.printAttributeWithoutType(decoration.decorationValue);
         }
       };
       llvm::interleaveComma(decorations, os, eachFn);
@@ -892,7 +1012,23 @@ static void print(StructType type, DialectAsmPrinter &os) {
   };
   llvm::interleaveComma(llvm::seq<unsigned>(0, type.getNumElements()), os,
                         printMember);
-  os << ")>";
+  os << ")";
+
+  SmallVector<spirv::StructType::StructDecorationInfo, 1> decorations;
+  type.getStructDecorations(decorations);
+  if (!decorations.empty()) {
+    os << ", ";
+    auto eachFn = [&os](spirv::StructType::StructDecorationInfo decoration) {
+      os << stringifyDecoration(decoration.decoration);
+      if (decoration.hasValue()) {
+        os << "=";
+        os.printAttributeWithoutType(decoration.decorationValue);
+      }
+    };
+    llvm::interleaveComma(decorations, os, eachFn);
+  }
+
+  os << ">";
 }
 
 static void print(CooperativeMatrixType type, DialectAsmPrinter &os) {
@@ -927,9 +1063,10 @@ static void print(TensorArmType type, DialectAsmPrinter &os) {
 void SPIRVDialect::printType(Type type, DialectAsmPrinter &os) const {
   TypeSwitch<Type>(type)
       .Case<ArrayType, CooperativeMatrixType, PointerType, RuntimeArrayType,
-            ImageType, SampledImageType, StructType, MatrixType, TensorArmType>(
+            ImageType, SampledImageType, SamplerType, NamedBarrierType,
+            StructType, MatrixType, TensorArmType, UntypedPointerType>(
           [&](auto type) { print(type, os); })
-      .Default([](Type) { llvm_unreachable("unhandled SPIR-V type"); });
+      .DefaultUnreachable("Unhandled SPIR-V type");
 }
 
 //===----------------------------------------------------------------------===//
@@ -940,12 +1077,12 @@ Operation *SPIRVDialect::materializeConstant(OpBuilder &builder,
                                              Attribute value, Type type,
                                              Location loc) {
   if (auto poison = dyn_cast<ub::PoisonAttr>(value))
-    return builder.create<ub::PoisonOp>(loc, type, poison);
+    return ub::PoisonOp::create(builder, loc, type, poison);
 
   if (!spirv::ConstantOp::isBuildableWith(type))
     return nullptr;
 
-  return builder.create<spirv::ConstantOp>(loc, type, value);
+  return spirv::ConstantOp::create(builder, loc, type, value);
 }
 
 //===----------------------------------------------------------------------===//
@@ -958,13 +1095,21 @@ LogicalResult SPIRVDialect::verifyOperationAttribute(Operation *op,
   Attribute attr = attribute.getValue();
 
   if (symbol == spirv::getEntryPointABIAttrName()) {
-    if (!llvm::isa<spirv::EntryPointABIAttr>(attr)) {
+    if (!isa<spirv::EntryPointABIAttr>(attr)) {
       return op->emitError("'")
              << symbol << "' attribute must be an entry point ABI attribute";
     }
   } else if (symbol == spirv::getTargetEnvAttrName()) {
-    if (!llvm::isa<spirv::TargetEnvAttr>(attr))
+    if (!isa<spirv::TargetEnvAttr>(attr))
       return op->emitError("'") << symbol << "' must be a spirv::TargetEnvAttr";
+  } else if (symbol == spirv::getLoopControlAttrName()) {
+    if (!isa<spirv::LoopControlAttr>(attr))
+      return op->emitError("'")
+             << symbol << "' must be a spirv::LoopControlAttr";
+  } else if (symbol == spirv::getSelectionControlAttrName()) {
+    if (!isa<spirv::SelectionControlAttr>(attr))
+      return op->emitError("'")
+             << symbol << "' must be a spirv::SelectionControlAttr";
   } else {
     return op->emitError("found unsupported '")
            << symbol << "' attribute on operation";
@@ -981,7 +1126,7 @@ static LogicalResult verifyRegionAttribute(Location loc, Type valueType,
   Attribute attr = attribute.getValue();
 
   if (symbol == spirv::getInterfaceVarABIAttrName()) {
-    auto varABIAttr = llvm::dyn_cast<spirv::InterfaceVarABIAttr>(attr);
+    auto varABIAttr = dyn_cast<spirv::InterfaceVarABIAttr>(attr);
     if (!varABIAttr)
       return emitError(loc, "'")
              << symbol << "' must be a spirv::InterfaceVarABIAttr";
@@ -1003,6 +1148,61 @@ static LogicalResult verifyRegionAttribute(Location loc, Type valueType,
          << symbol << "' attribute on region argument";
 }
 
+/// Verifies FuncParamAttr decorations. A missing index denotes a function
+/// result.
+static LogicalResult verifyFunctionParameterAttributes(
+    Location loc, Type type, Attribute attr,
+    std::optional<unsigned> index = std::nullopt) {
+  auto attrs = dyn_cast<ArrayAttr>(attr);
+  if (!attrs || attrs.empty() ||
+      !llvm::all_of(attrs,
+                    llvm::IsaPred<spirv::FunctionParameterAttributeAttr>))
+    return emitError(loc, "'") << spirv::getFuncParamAttrName()
+                               << "' must be a non-empty array of "
+                                  "spirv::FunctionParameterAttributeAttr";
+
+  SmallVector<spirv::FunctionParameterAttribute, 8> seen;
+  bool hasZext = false, hasSext = false;
+  for (Attribute element : attrs) {
+    auto value =
+        cast<spirv::FunctionParameterAttributeAttr>(element).getValue();
+    if (llvm::is_contained(seen, value))
+      return emitError(loc, "duplicate function parameter attribute '")
+             << spirv::stringifyFunctionParameterAttribute(value) << "'";
+    seen.push_back(value);
+
+    switch (value) {
+    case spirv::FunctionParameterAttribute::Zext:
+    case spirv::FunctionParameterAttribute::Sext:
+      if (!isa<IntegerType>(type))
+        return emitError(loc, "function parameter attribute '")
+               << spirv::stringifyFunctionParameterAttribute(value)
+               << "' requires an integer " << (index ? "parameter" : "result");
+      hasZext |= value == spirv::FunctionParameterAttribute::Zext;
+      hasSext |= value == spirv::FunctionParameterAttribute::Sext;
+      break;
+    default:
+      if (!index)
+        return emitError(loc, "function parameter attribute '")
+               << spirv::stringifyFunctionParameterAttribute(value)
+               << "' is not valid on function results";
+      if (!isa<spirv::PointerType>(type))
+        return emitError(loc, "function parameter attribute '")
+               << spirv::stringifyFunctionParameterAttribute(value)
+               << "' requires a pointer parameter";
+      if (value == spirv::FunctionParameterAttribute::Sret && *index != 0)
+        return emitError(loc,
+                         "function parameter attribute 'Sret' requires the "
+                         "first parameter");
+      break;
+    }
+  }
+  if (hasZext && hasSext)
+    return emitError(loc, "function parameter attributes 'Zext' and 'Sext' are "
+                          "mutually exclusive");
+  return success();
+}
+
 LogicalResult SPIRVDialect::verifyRegionArgAttribute(Operation *op,
                                                      unsigned regionIndex,
                                                      unsigned argIndex,
@@ -1012,11 +1212,39 @@ LogicalResult SPIRVDialect::verifyRegionArgAttribute(Operation *op,
     return success();
   Type argType = funcOp.getArgumentTypes()[argIndex];
 
+  if (attribute.getName() == spirv::getFuncParamAlignmentAttrName()) {
+    auto alignment = dyn_cast<IntegerAttr>(attribute.getValue());
+    if (!alignment || !alignment.getType().isSignlessInteger(32))
+      return op->emitError("'")
+             << spirv::getFuncParamAlignmentAttrName()
+             << "' must be a 32-bit signless integer attribute";
+    if (!isa<spirv::PointerType>(argType))
+      return op->emitError("'") << spirv::getFuncParamAlignmentAttrName()
+                                << "' requires a pointer parameter";
+    return success();
+  }
+  if (attribute.getName() == spirv::getFuncParamAttrName())
+    return verifyFunctionParameterAttributes(op->getLoc(), argType,
+                                             attribute.getValue(), argIndex);
+
   return verifyRegionAttribute(op->getLoc(), argType, attribute);
 }
 
 LogicalResult SPIRVDialect::verifyRegionResultAttribute(
-    Operation *op, unsigned /*regionIndex*/, unsigned /*resultIndex*/,
+    Operation *op, unsigned /*regionIndex*/, unsigned resultIndex,
     NamedAttribute attribute) {
-  return op->emitError("cannot attach SPIR-V attributes to region result");
+  if (auto funcOp = dyn_cast<spirv::FuncOp>(op)) {
+    if (attribute.getName() == spirv::getFuncParamAttrName())
+      return verifyFunctionParameterAttributes(
+          op->getLoc(), funcOp.getResultTypes()[resultIndex],
+          attribute.getValue());
+    return op->emitError("found unsupported '")
+           << attribute.getName().strref() << "' attribute on function result";
+  }
+  if (auto graphOp = dyn_cast<spirv::GraphARMOp>(op))
+    return verifyRegionAttribute(
+        op->getLoc(), graphOp.getResultTypes()[resultIndex], attribute);
+  return op->emitError(
+      "cannot attach SPIR-V attributes to region result which is "
+      "not part of a spirv::GraphARMOp type");
 }

@@ -9,6 +9,7 @@ add_libc_fuzzer(
     TwoInputSingleOutputDiff.h
   DEPENDS
     libc.hdr.math_macros
+    libc.hdr.math_function_macros
     libc.src.math.ceil
     libc.src.math.ceilf
     libc.src.math.ceill
@@ -57,6 +58,8 @@ add_libc_fuzzer(
   HDRS
     TwoInputSingleOutputDiff.h
   DEPENDS
+    libc.hdr.math_macros
+    libc.hdr.math_function_macros
     libc.src.math.nextafter
     libc.src.math.nextafterf
     libc.src.math.nextafterl
@@ -68,6 +71,7 @@ add_libc_fuzzer(
   SRCS
     exp_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.exp
 )
 
@@ -77,6 +81,7 @@ add_libc_fuzzer(
   SRCS
     exp10_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.exp10
 )
 
@@ -86,6 +91,7 @@ add_libc_fuzzer(
   SRCS
     exp2_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.exp2
 )
 
@@ -95,6 +101,7 @@ add_libc_fuzzer(
   SRCS
     expm1_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.expm1
 )
 
@@ -104,6 +111,7 @@ add_libc_fuzzer(
   SRCS
     asin_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.asin
 )
 
@@ -113,6 +121,7 @@ add_libc_fuzzer(
   SRCS
     sin_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.sin
 )
 
@@ -122,6 +131,7 @@ add_libc_fuzzer(
   SRCS
     acos_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.acos
 )
 
@@ -131,16 +141,8 @@ add_libc_fuzzer(
   SRCS
     cos_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.cos
-)
-
-add_libc_fuzzer(
-  atan_fuzz
-  NEED_MPFR
-  SRCS
-    atan_fuzz.cpp
-  DEPENDS
-    libc.src.math.atan
 )
 
 add_libc_fuzzer(
@@ -149,6 +151,7 @@ add_libc_fuzzer(
   SRCS
     tan_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.tan
 )
 
@@ -158,5 +161,96 @@ add_libc_fuzzer(
   SRCS
     sincos_fuzz.cpp
   DEPENDS
+    libc.hdr.math_function_macros
     libc.src.math.sincos
+)
+
+add_libc_fuzzer(
+  log_fuzz
+  NEED_MPFR
+  SRCS
+    log_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.log
+)
+
+add_libc_fuzzer(
+  log10_fuzz
+  NEED_MPFR
+  SRCS
+    log10_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.log10
+)
+
+add_libc_fuzzer(
+  log1p_fuzz
+  NEED_MPFR
+  SRCS
+    log1p_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.log1p
+)
+
+add_libc_fuzzer(
+  log2_fuzz
+  NEED_MPFR
+  SRCS
+    log2_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.log2
+)
+
+add_libc_fuzzer(
+  sqrt_fuzz
+  NEED_MPFR
+  SRCS
+    sqrt_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.__support.FPUtil.generic.sqrt
+)
+
+add_libc_fuzzer(
+  cbrt_fuzz
+  NEED_MPFR
+  SRCS
+    cbrt_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.cbrt
+)
+
+add_libc_fuzzer(
+  fsqrt_fuzz
+  NEED_MPFR
+  SRCS
+    fsqrt_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.fsqrt
+)
+
+add_libc_fuzzer(
+  f16sqrt_fuzz
+  NEED_MPFR
+  SRCS
+    f16sqrt_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.f16sqrt
+)
+
+add_libc_fuzzer(
+  hypot_fuzz
+  NEED_MPFR
+  SRCS
+    hypot_fuzz.cpp
+  DEPENDS
+    libc.hdr.math_function_macros
+    libc.src.math.hypot
 )

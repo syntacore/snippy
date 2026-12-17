@@ -63,6 +63,13 @@
 #define MAYBE_APPEND_64(func) func
 #endif
 
+// glibc added the fcntl64 redirect for _FILE_OFFSET_BITS == 64 in 2.28.
+#if _FILE_OFFSET_BITS == 64 && SANITIZER_GLIBC && __GLIBC_PREREQ(2, 28)
+#define MAYBE_FCNTL64 "fcntl64"
+#else
+#define MAYBE_FCNTL64 "fcntl"
+#endif
+
 #if SANITIZER_INTERCEPT_FREE_SIZED
 extern "C" void free_sized(void *ptr, size_t size);
 #endif
@@ -355,7 +362,7 @@ TEST(TestRtsanInterceptors, ShmUnlinkDiesWhenRealtime) {
   ExpectNonRealtimeSurvival(Func);
 }
 
-#if !SANITIZER_APPLE
+#if !SANITIZER_APPLE && (!SANITIZER_GLIBC || __GLIBC_PREREQ(2, 27))
 TEST(TestRtsanInterceptors, MemfdCreateDiesWhenRealtime) {
   auto Func = []() { memfd_create("/rtsan_test_memfd_create", MFD_CLOEXEC); };
   ExpectRealtimeDeath(Func, "memfd_create");
@@ -453,7 +460,7 @@ TEST_F(RtsanFileTest, CreatDiesWhenRealtime) {
 
 TEST(TestRtsanInterceptors, FcntlDiesWhenRealtime) {
   auto Func = []() { fcntl(0, F_GETFL); };
-  ExpectRealtimeDeath(Func, MAYBE_APPEND_64("fcntl"));
+  ExpectRealtimeDeath(Func, MAYBE_FCNTL64);
   ExpectNonRealtimeSurvival(Func);
 }
 
@@ -472,7 +479,7 @@ TEST_F(RtsanFileTest, FcntlFlockDiesWhenRealtime) {
     ASSERT_THAT(fcntl(fd, F_GETLK, &lock), Eq(0));
     ASSERT_THAT(lock.l_type, F_UNLCK);
   };
-  ExpectRealtimeDeath(Func, MAYBE_APPEND_64("fcntl"));
+  ExpectRealtimeDeath(Func, MAYBE_FCNTL64);
   ExpectNonRealtimeSurvival(Func);
 
   close(fd);
@@ -494,7 +501,7 @@ TEST_F(RtsanFileTest, FcntlSetFdDiesWhenRealtime) {
     ASSERT_THAT(fcntl(fd, F_GETFD), Eq(old_flags));
   };
 
-  ExpectRealtimeDeath(Func, MAYBE_APPEND_64("fcntl"));
+  ExpectRealtimeDeath(Func, MAYBE_FCNTL64);
   ExpectNonRealtimeSurvival(Func);
 
   close(fd);
@@ -752,16 +759,25 @@ TEST_F(RtsanOpenedFileTest, RewindDieWhenRealtime) {
 }
 #endif
 
-TEST(TestRtsanInterceptors, IoctlDiesWhenRealtime) {
-  auto Func = []() { ioctl(0, FIONREAD); };
+TEST_F(RtsanOpenedFileTest, IoctlDiesWhenRealtime) {
+  auto Func = [this]() {
+    int arg{};
+    ioctl(GetOpenFd(), FIONREAD, &arg);
+    EXPECT_THAT(arg, Ge(0));
+  };
   ExpectRealtimeDeath(Func, "ioctl");
   ExpectNonRealtimeSurvival(Func);
 }
 
+TEST_F(RtsanOpenedFileTest, IoctlBehavesWithoutOutputArg) {
+  const int result = ioctl(GetOpenFd(), FIONCLEX);
+  EXPECT_THAT(result, Ne(-1));
+}
+
 TEST_F(RtsanOpenedFileTest, IoctlBehavesWithOutputArg) {
   int arg{};
-  ioctl(GetOpenFd(), FIONREAD, &arg);
-
+  const int result = ioctl(GetOpenFd(), FIONREAD, &arg);
+  ASSERT_THAT(result, Ne(-1));
   EXPECT_THAT(arg, Ge(0));
 }
 
@@ -1231,6 +1247,24 @@ TEST(TestRtsanInterceptors, SpinLockLockDiesWhenRealtime) {
   ExpectNonRealtimeSurvival(Func);
 }
 #endif
+
+TEST(TestRtsanInterceptors, PthreadCondInitDiesWhenRealtime) {
+  pthread_cond_t cond{};
+  auto Func = [&cond]() { pthread_cond_init(&cond, nullptr); };
+  ExpectRealtimeDeath(Func, "pthread_cond_init");
+  ExpectNonRealtimeSurvival(Func);
+}
+
+TEST(TestRtsanInterceptors, PthreadCondDestroyDiesWhenRealtime) {
+  pthread_cond_t cond{};
+  ASSERT_EQ(0, pthread_cond_init(&cond, nullptr));
+
+  auto Func = [&cond]() { pthread_cond_destroy(&cond); };
+  ExpectRealtimeDeath(Func, "pthread_cond_destroy");
+  ExpectNonRealtimeSurvival(Func);
+
+  pthread_cond_destroy(&cond);
+}
 
 TEST(TestRtsanInterceptors, PthreadCondSignalDiesWhenRealtime) {
   pthread_cond_t cond{};

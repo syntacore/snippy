@@ -84,7 +84,11 @@ public:
 
   ConceptReference *getConceptReference() const { return ConceptRef; }
 
-  ConceptDecl *getNamedConcept() const { return ConceptRef->getNamedConcept(); }
+  TemplateName getNamedConcept() const { return ConceptRef->getNamedConcept(); }
+
+  ConceptDecl *getConceptDecl() const {
+    return cast<ConceptDecl>(getNamedConcept().getAsTemplateDecl());
+  }
 
   // FIXME: Several of the following functions can be removed. Instead the
   // caller can directly work with the ConceptReference.
@@ -124,7 +128,7 @@ public:
   bool isSatisfied() const {
     assert(!isValueDependent() &&
            "isSatisfied called on a dependent ConceptSpecializationExpr");
-    return Satisfaction->IsSatisfied;
+    return Satisfaction->isSatisfied();
   }
 
   /// \brief Get elaborated satisfaction info about the template arguments'
@@ -459,7 +463,7 @@ public:
       : Requirement(RK_Nested,
                     /*IsDependent=*/false,
                     /*ContainsUnexpandedParameterPack*/ false,
-                    Satisfaction->IsSatisfied),
+                    Satisfaction->isSatisfied()),
         Satisfaction(Satisfaction), HasInvalidConstraint(true),
         InvalidConstraintEntity(InvalidConstraintEntity) {}
 

@@ -57,12 +57,8 @@ template <typename T> class ArrayRef;
 class LLVMContext;
 class DiagnosticInfo;
 class Linker;
-class Mangler;
 class MemoryBuffer;
-class TargetLibraryInfo;
 class TargetMachine;
-class raw_ostream;
-class raw_pwrite_stream;
 
 /// Enable global value internalization in LTO.
 LLVM_ABI extern cl::opt<bool> EnableLTOInternalization;
@@ -239,21 +235,16 @@ private:
   std::string FeatureStr;
   std::string NativeObjectPath;
   const Target *MArch = nullptr;
-  std::string TripleStr;
   lto_diagnostic_handler_t DiagHandler = nullptr;
   void *DiagContext = nullptr;
   bool ShouldInternalize = EnableLTOInternalization;
   bool ShouldEmbedUselists = false;
   bool ShouldRestoreGlobalsLinkage = false;
-  std::unique_ptr<ToolOutputFile> DiagnosticOutputFile;
+  LLVMRemarkFileHandle DiagnosticOutputFile;
   std::unique_ptr<ToolOutputFile> StatsFile = nullptr;
   std::string SaveIRBeforeOptPath;
 
   lto::Config Config;
 };
-
-/// A convenience function that calls cl::ParseCommandLineOptions on the given
-/// set of options.
-LLVM_ABI void parseCommandLineOptions(std::vector<std::string> &Options);
 } // namespace llvm
 #endif

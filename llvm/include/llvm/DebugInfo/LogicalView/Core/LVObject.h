@@ -20,7 +20,6 @@
 #include "llvm/DebugInfo/LogicalView/Core/LVSupport.h"
 #include "llvm/Support/Compiler.h"
 #include <limits>
-#include <list>
 #include <string>
 
 namespace llvm {
@@ -45,15 +44,11 @@ using LVSmall = uint8_t;
 class LVElement;
 class LVLine;
 class LVLocation;
-class LVLocationSymbol;
 class LVObject;
 class LVOperation;
 class LVScope;
 class LVSymbol;
 class LVType;
-
-class LVOptions;
-class LVPatterns;
 
 LLVM_ABI StringRef typeNone();
 LLVM_ABI StringRef typeVoid();
@@ -82,6 +77,8 @@ using LVScopes = SmallVector<LVScope *, 8>;
 using LVSymbols = SmallVector<LVSymbol *, 8>;
 using LVTypes = SmallVector<LVType *, 8>;
 
+using LVElementsView = detail::concat_range<LVElement *const, const LVScopes &,
+                                            const LVTypes &, const LVSymbols &>;
 using LVOffsets = SmallVector<LVOffset, 8>;
 
 // The following DWARF documents detail the 'tombstone' concept:

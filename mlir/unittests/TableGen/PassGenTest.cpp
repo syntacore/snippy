@@ -11,7 +11,8 @@
 
 #include "gmock/gmock.h"
 
-std::unique_ptr<mlir::Pass> createTestPassWithCustomConstructor(int v = 0);
+static std::unique_ptr<mlir::Pass>
+createTestPassWithCustomConstructor(int v = 0);
 
 #define GEN_PASS_DECL
 #define GEN_PASS_REGISTRATION
@@ -20,6 +21,7 @@ std::unique_ptr<mlir::Pass> createTestPassWithCustomConstructor(int v = 0);
 #define GEN_PASS_DEF_TESTPASS
 #define GEN_PASS_DEF_TESTPASSWITHOPTIONS
 #define GEN_PASS_DEF_TESTPASSWITHCUSTOMCONSTRUCTOR
+#define GEN_PASS_DEF_TESTPASSWITHCPPNAMESPACE
 #include "PassGenTest.h.inc"
 
 struct TestPass : public impl::TestPassBase<TestPass> {
@@ -115,4 +117,27 @@ TEST(PassGenTest, PassCloneWithCustomConstructor) {
   const auto clonePass = unwrap(origPass)->clone();
 
   EXPECT_EQ(unwrap(origPass)->extraVal, unwrap(clonePass)->extraVal);
+}
+
+namespace {
+struct TestPassWithCppNamespace
+    : public mlir::test::impl::TestPassWithCppNamespaceBase<
+          TestPassWithCppNamespace> {
+  using TestPassWithCppNamespaceBase::TestPassWithCppNamespaceBase;
+
+  void runOnOperation() override {}
+
+  int getTestOption() const { return testOption; }
+};
+} // namespace
+
+TEST(PassGenTest, PassWithCppNamespace) {
+  mlir::test::TestPassWithCppNamespaceOptions options;
+  options.testOption = 57;
+
+  const auto pass = mlir::test::createTestPassWithCppNamespace(options);
+
+  EXPECT_EQ(static_cast<const TestPassWithCppNamespace *>(pass.get())
+                ->getTestOption(),
+            57);
 }

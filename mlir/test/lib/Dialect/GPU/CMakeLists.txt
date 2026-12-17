@@ -9,6 +9,7 @@ set(LIBS
   MLIRBuiltinToLLVMIRTranslation
   MLIRFuncDialect
   MLIRGPUDialect
+  MLIRGPUROCDLTransforms
   MLIRGPUToGPURuntimeTransforms
   MLIRGPUTransforms
   MLIRIR
@@ -30,6 +31,7 @@ set(LIBS
   MLIRVectorDialect
   MLIRVectorToLLVMPass
   MLIRXeVMDialect
+  MLIRXeVMToLLVMIRTranslation
   )
 
 add_mlir_library(MLIRGPUTestPasses

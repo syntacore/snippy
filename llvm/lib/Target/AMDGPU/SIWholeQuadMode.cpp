@@ -69,9 +69,8 @@
 
 #include "SIWholeQuadMode.h"
 #include "AMDGPU.h"
+#include "AMDGPULaneMaskUtils.h"
 #include "GCNSubtarget.h"
-#include "MCTargetDesc/AMDGPUMCTargetDesc.h"
-#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/PostOrderIterator.h"
 #include "llvm/CodeGen/LiveIntervals.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -155,7 +154,7 @@ public:
                   MachineDominatorTree *MDT, MachinePostDominatorTree *PDT)
       : ST(&MF.getSubtarget<GCNSubtarget>()), TII(ST->getInstrInfo()),
         TRI(&TII->getRegisterInfo()), MRI(&MF.getRegInfo()), LIS(LIS), MDT(MDT),
-        PDT(PDT) {}
+        PDT(PDT), LMC(AMDGPU::LaneMaskConstants::get(*ST)) {}
   bool run(MachineFunction &MF);
 
 private:
@@ -166,15 +165,8 @@ private:
   LiveIntervals *LIS;
   MachineDominatorTree *MDT;
   MachinePostDominatorTree *PDT;
+  const AMDGPU::LaneMaskConstants &LMC;
 
-  unsigned AndOpc;
-  unsigned AndTermOpc;
-  unsigned AndN2Opc;
-  unsigned XorOpc;
-  unsigned AndSaveExecOpc;
-  unsigned AndSaveExecTermOpc;
-  unsigned WQMOpc;
-  Register Exec;
   Register LiveMaskReg;
 
   DenseMap<const MachineInstr *, InstrInfo> Instructions;
@@ -189,21 +181,32 @@ private:
   SmallVector<MachineInstr *, 4> KillInstrs;
   SmallVector<MachineInstr *, 4> InitExecInstrs;
   SmallVector<MachineInstr *, 4> SetInactiveInstrs;
+  SmallPtrSet<const MachineInstr *, 16> StrictInstrs;
+  SmallVector<MachineOperand *> StrictDefs;
 
   void printInfo();
 
   void markInstruction(MachineInstr &MI, char Flag,
                        std::vector<WorkItem> &Worklist);
-  void markDefs(const MachineInstr &UseMI, LiveRange &LR, Register Reg,
-                unsigned SubReg, char Flag, std::vector<WorkItem> &Worklist);
+  void markDefs(const MachineInstr &UseMI, LiveRange &LR,
+                VirtRegOrUnit VRegOrUnit, unsigned SubReg, char Flag,
+                std::vector<WorkItem> &Worklist);
   void markOperand(const MachineInstr &MI, const MachineOperand &Op, char Flag,
                    std::vector<WorkItem> &Worklist);
   void markInstructionUses(const MachineInstr &MI, char Flag,
                            std::vector<WorkItem> &Worklist);
-  char scanInstructions(MachineFunction &MF, std::vector<WorkItem> &Worklist);
+  char scanInstructions(MachineFunction &MF, std::vector<WorkItem> &Worklist,
+                        SmallVector<MachineInstr *> &ExeczSideEffectInstrs);
   void propagateInstruction(MachineInstr &MI, std::vector<WorkItem> &Worklist);
   void propagateBlock(MachineBasicBlock &MBB, std::vector<WorkItem> &Worklist);
   char analyzeFunction(MachineFunction &MF);
+
+  LaneBitmask getOperandLaneMask(const MachineOperand &MO) const;
+  bool dropImplicitDefs(const MachineOperand &Def,
+                        ArrayRef<MachineInstr *> ImplicitDefs);
+  bool isolateStrictSubRegDef(MachineOperand &Def);
+  bool fixStrictDefLiveness(MachineOperand &Def);
+  bool fixStrictLiveness();
 
   MachineBasicBlock::iterator saveSCC(MachineBasicBlock &MBB,
                                       MachineBasicBlock::iterator Before);
@@ -248,6 +251,7 @@ public:
 
   void getAnalysisUsage(AnalysisUsage &AU) const override {
     AU.addRequired<LiveIntervalsWrapperPass>();
+    AU.addRequired<MachineDominatorTreeWrapperPass>();
     AU.addPreserved<SlotIndexesWrapperPass>();
     AU.addPreserved<LiveIntervalsWrapperPass>();
     AU.addPreserved<MachineDominatorTreeWrapperPass>();
@@ -272,10 +276,6 @@ INITIALIZE_PASS_END(SIWholeQuadModeLegacy, DEBUG_TYPE, "SI Whole Quad Mode",
                     false, false)
 
 char &llvm::SIWholeQuadModeID = SIWholeQuadModeLegacy::ID;
-
-FunctionPass *llvm::createSIWholeQuadModeLegacyPass() {
-  return new SIWholeQuadModeLegacy;
-}
 
 #ifndef NDEBUG
 LLVM_DUMP_METHOD void SIWholeQuadMode::printInfo() {
@@ -324,8 +324,8 @@ void SIWholeQuadMode::markInstruction(MachineInstr &MI, char Flag,
 
 /// Mark all relevant definitions of register \p Reg in usage \p UseMI.
 void SIWholeQuadMode::markDefs(const MachineInstr &UseMI, LiveRange &LR,
-                               Register Reg, unsigned SubReg, char Flag,
-                               std::vector<WorkItem> &Worklist) {
+                               VirtRegOrUnit VRegOrUnit, unsigned SubReg,
+                               char Flag, std::vector<WorkItem> &Worklist) {
   LLVM_DEBUG(dbgs() << "markDefs " << PrintState(Flag) << ": " << UseMI);
 
   LiveQueryResult UseLRQ = LR.Query(LIS->getInstructionIndex(UseMI));
@@ -337,8 +337,9 @@ void SIWholeQuadMode::markDefs(const MachineInstr &UseMI, LiveRange &LR,
   // cover registers.
   const LaneBitmask UseLanes =
       SubReg ? TRI->getSubRegIndexLaneMask(SubReg)
-             : (Reg.isVirtual() ? MRI->getMaxLaneMaskForVReg(Reg)
-                                : LaneBitmask::getNone());
+             : (VRegOrUnit.isVirtualReg()
+                    ? MRI->getMaxLaneMaskForVReg(VRegOrUnit.asVirtualReg())
+                    : LaneBitmask::getNone());
 
   // Perform a depth-first iteration of the LiveRange graph marking defs.
   // Stop processing of a given branch when all use lanes have been defined.
@@ -388,11 +389,11 @@ void SIWholeQuadMode::markDefs(const MachineInstr &UseMI, LiveRange &LR,
       MachineInstr *MI = LIS->getInstructionFromIndex(Value->def);
       assert(MI && "Def has no defining instruction");
 
-      if (Reg.isVirtual()) {
+      if (VRegOrUnit.isVirtualReg()) {
         // Iterate over all operands to find relevant definitions
         bool HasDef = false;
         for (const MachineOperand &Op : MI->all_defs()) {
-          if (Op.getReg() != Reg)
+          if (Op.getReg() != VRegOrUnit.asVirtualReg())
             continue;
 
           // Compute lanes defined and overlap with use
@@ -459,7 +460,7 @@ void SIWholeQuadMode::markOperand(const MachineInstr &MI,
                     << " for " << MI);
   if (Reg.isVirtual()) {
     LiveRange &LR = LIS->getInterval(Reg);
-    markDefs(MI, LR, Reg, Op.getSubReg(), Flag, Worklist);
+    markDefs(MI, LR, VirtRegOrUnit(Reg), Op.getSubReg(), Flag, Worklist);
   } else {
     // Handle physical registers that we need to track; this is mostly relevant
     // for VCC, which can appear as the (implicit) input of a uniform branch,
@@ -468,7 +469,8 @@ void SIWholeQuadMode::markOperand(const MachineInstr &MI,
       LiveRange &LR = LIS->getRegUnit(Unit);
       const VNInfo *Value = LR.Query(LIS->getInstructionIndex(MI)).valueIn();
       if (Value)
-        markDefs(MI, LR, Unit, AMDGPU::NoSubRegister, Flag, Worklist);
+        markDefs(MI, LR, VirtRegOrUnit(Unit), AMDGPU::NoSubRegister, Flag,
+                 Worklist);
     }
   }
 }
@@ -485,8 +487,9 @@ void SIWholeQuadMode::markInstructionUses(const MachineInstr &MI, char Flag,
 
 // Scan instructions to determine which ones require an Exact execmask and
 // which ones seed WQM requirements.
-char SIWholeQuadMode::scanInstructions(MachineFunction &MF,
-                                       std::vector<WorkItem> &Worklist) {
+char SIWholeQuadMode::scanInstructions(
+    MachineFunction &MF, std::vector<WorkItem> &Worklist,
+    SmallVector<MachineInstr *> &ExeczSideEffectInstrs) {
   char GlobalFlags = 0;
   bool WQMOutputs = MF.getFunction().hasFnAttribute("amdgpu-ps-wqm-outputs");
   SmallVector<MachineInstr *, 4> SoftWQMInstrs;
@@ -610,6 +613,18 @@ char SIWholeQuadMode::scanInstructions(MachineFunction &MF,
         }
       }
 
+      if (TII->hasUnwantedEffectsWhenEXECEmpty(MI)) {
+        for (auto &Op : MI.uses()) {
+          if (!Op.isReg())
+            continue;
+          if (!TRI->isVectorRegister(*MRI, Op.getReg()))
+            continue;
+
+          ExeczSideEffectInstrs.push_back(&MI);
+          break;
+        }
+      }
+
       if (Flags) {
         markInstruction(MI, Flags, Worklist);
         GlobalFlags |= Flags;
@@ -718,7 +733,8 @@ void SIWholeQuadMode::propagateBlock(MachineBasicBlock &MBB,
 
 char SIWholeQuadMode::analyzeFunction(MachineFunction &MF) {
   std::vector<WorkItem> Worklist;
-  char GlobalFlags = scanInstructions(MF, Worklist);
+  SmallVector<MachineInstr *> ExeczSideEffectInstrs;
+  char GlobalFlags = scanInstructions(MF, Worklist, ExeczSideEffectInstrs);
 
   while (!Worklist.empty()) {
     WorkItem WI = Worklist.back();
@@ -728,9 +744,155 @@ char SIWholeQuadMode::analyzeFunction(MachineFunction &MF) {
       propagateInstruction(*WI.MI, Worklist);
     else
       propagateBlock(*WI.MBB, Worklist);
+
+    if (Worklist.empty()) {
+      // Currently we let the instructions having sideeffect when execz to run
+      // under wqm, this avoids unwanted side-effect with exact mode if only
+      // helper lanes execute the parent block. At the same time, the wqm
+      // property should be back-propagated along the data-flow of their sources
+      // to ensure their sources have correct data for helper lanes.
+      for (auto *MI : ExeczSideEffectInstrs) {
+        InstrInfo II = Instructions[MI];
+        if (II.OutNeeds & StateWQM)
+          markInstructionUses(*MI, StateWQM, Worklist);
+      }
+      // The side-effect backward propagation should not expand the wqm-region.
+      // So we only need to run the propagation once.
+      ExeczSideEffectInstrs.clear();
+    }
   }
 
   return GlobalFlags;
+}
+
+LaneBitmask
+SIWholeQuadMode::getOperandLaneMask(const MachineOperand &MO) const {
+  if (unsigned SubReg = MO.getSubReg())
+    return TRI->getSubRegIndexLaneMask(SubReg);
+  return MRI->getMaxLaneMaskForVReg(MO.getReg());
+}
+
+/// Drop the IMPLICIT_DEFs in \p ImplicitDefs if the strict \p Def dominates all
+/// of them, so the value stays live wherever a strict use may read it.
+bool SIWholeQuadMode::dropImplicitDefs(const MachineOperand &Def,
+                                       ArrayRef<MachineInstr *> ImplicitDefs) {
+  // TODO: Handle IMPLICIT_DEFs that are not dominated by the strict def.
+  if (!llvm::all_of(ImplicitDefs, [&](const MachineInstr *ImplicitDef) {
+        return MDT->dominates(Def.getParent(), ImplicitDef);
+      }))
+    return false;
+
+  const Register Reg = Def.getReg();
+  LLVM_DEBUG(dbgs() << "Dropping IMPLICIT_DEFs of strict value "
+                    << printReg(Reg, TRI) << '\n');
+  for (MachineInstr *ImplicitDef : ImplicitDefs) {
+    LIS->RemoveMachineInstrFromMaps(*ImplicitDef);
+    ImplicitDef->eraseFromParent();
+  }
+  MRI->clearKillFlags(Reg);
+  LIS->removeInterval(Reg);
+  LIS->createAndComputeVirtRegInterval(Reg);
+  return true;
+}
+
+/// Pull a sub-reg \p Def into a separate virtual register, so the wider
+/// register is not allocated as a WWM register. The wider register receives
+/// the value through a copy after the strict region.
+bool SIWholeQuadMode::isolateStrictSubRegDef(MachineOperand &Def) {
+  MachineInstr &MI = *Def.getParent();
+  const Register Reg = Def.getReg();
+  const unsigned SubReg = Def.getSubReg();
+  const LaneBitmask DefLanes = getOperandLaneMask(Def);
+  const TargetRegisterClass *NewRC =
+      TRI->getSubRegisterClass(MRI->getRegClass(Reg), SubReg);
+  assert(NewRC && "cannot get sub-register class for SubReg");
+  // TODO: Support tied strict defs.
+  if (Def.isTied())
+    return false;
+  SmallVector<MachineOperand *> StrictUses;
+  for (MachineOperand &MO : MRI->use_nodbg_operands(Reg)) {
+    if (!StrictInstrs.contains(MO.getParent()) ||
+        (getOperandLaneMask(MO) & DefLanes).none())
+      continue;
+    // TODO: Support tied and partially overlapping strict uses.
+    if (MO.getSubReg() != SubReg || MO.isTied())
+      return false;
+    StrictUses.push_back(&MO);
+  }
+
+  const Register NewReg = MRI->createVirtualRegister(NewRC);
+  LLVM_DEBUG(dbgs() << "Isolating strict def of " << printReg(Reg, TRI, SubReg)
+                    << " into " << printReg(NewReg, TRI) << '\n');
+  const bool IsUndef = Def.isUndef();
+  Def.setReg(NewReg);
+  Def.setSubReg(0);
+  Def.setIsUndef(false);
+  for (MachineOperand *MO : StrictUses) {
+    MO->setReg(NewReg);
+    MO->setSubReg(0);
+    MO->setIsKill(false);
+  }
+
+  // Place the copy after the strict region.
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineBasicBlock::iterator I = std::find_if(
+      std::next(MachineBasicBlock::iterator(MI)), MBB.end(),
+      [&](const MachineInstr &I) { return StateTransition.contains(&I); });
+  assert(I != MBB.end() && "strict def without a region exit");
+  MachineInstr *Copy =
+      BuildMI(MBB, std::next(I), MI.getDebugLoc(), TII->get(AMDGPU::COPY))
+          .addReg(Reg, RegState::Define | getUndefRegState(IsUndef), SubReg)
+          .addReg(NewReg);
+  LIS->InsertMachineInstrInMaps(*Copy);
+  LIS->removeInterval(Reg);
+  LIS->createAndComputeVirtRegInterval(Reg);
+  LIS->createAndComputeVirtRegInterval(NewReg);
+  return true;
+}
+
+/// A register written in a strict mode is allocated as a WWM register using
+/// per-thread liveness. That is only sound if no other definition of the
+/// register writes just the active lanes.
+bool SIWholeQuadMode::fixStrictDefLiveness(MachineOperand &Def) {
+  const Register Reg = Def.getReg();
+  if (MRI->hasOneDef(Reg))
+    return false;
+
+  const LaneBitmask DefLanes = getOperandLaneMask(Def);
+  SmallVector<MachineInstr *> ImplicitDefs;
+  bool HasRealNonStrictDefs = false;
+  bool HasOverlappingNonStrictDefs = false;
+  for (MachineOperand &MO : MRI->def_operands(Reg)) {
+    if (&MO == &Def)
+      continue;
+    MachineInstr &DefMI = *MO.getParent();
+    // TODO: Handle more than one strict definition.
+    if (StrictInstrs.contains(&DefMI))
+      return false;
+    if (DefMI.isImplicitDef())
+      ImplicitDefs.push_back(&DefMI);
+    else
+      HasRealNonStrictDefs = true;
+    HasOverlappingNonStrictDefs |= (getOperandLaneMask(MO) & DefLanes).any();
+  }
+
+  if (Def.getSubReg()) {
+    // TODO: Handle sub-register strict defs with overlapping non-strict defs.
+    if (!HasOverlappingNonStrictDefs)
+      return isolateStrictSubRegDef(Def);
+  } else {
+    // TODO: Handle full-register strict defs with other non-strict defs.
+    if (!HasRealNonStrictDefs)
+      return dropImplicitDefs(Def, ImplicitDefs);
+  }
+  return false;
+}
+
+bool SIWholeQuadMode::fixStrictLiveness() {
+  bool Changed = false;
+  for (MachineOperand *Def : StrictDefs)
+    Changed |= fixStrictDefLiveness(*Def);
+  return Changed;
 }
 
 MachineBasicBlock::iterator
@@ -799,8 +961,7 @@ void SIWholeQuadMode::splitBlock(MachineInstr *TermMI) {
       DTUpdates.push_back({DomTreeT::Delete, BB, Succ});
     }
     DTUpdates.push_back({DomTreeT::Insert, BB, SplitBB});
-    if (MDT)
-      MDT->applyUpdates(DTUpdates);
+    MDT->applyUpdates(DTUpdates);
     if (PDT)
       PDT->applyUpdates(DTUpdates);
   }
@@ -882,14 +1043,12 @@ MachineInstr *SIWholeQuadMode::lowerKillF32(MachineInstr &MI) {
   const MachineOperand &Op1 = MI.getOperand(1);
 
   // VCC represents lanes killed.
-  Register VCC = ST->isWave32() ? AMDGPU::VCC_LO : AMDGPU::VCC;
-
   if (TRI->isVGPR(*MRI, Op0.getReg())) {
     Opcode = AMDGPU::getVOPe32(Opcode);
     VcmpMI = BuildMI(MBB, &MI, DL, TII->get(Opcode)).add(Op1).add(Op0);
   } else {
     VcmpMI = BuildMI(MBB, &MI, DL, TII->get(Opcode))
-                 .addReg(VCC, RegState::Define)
+                 .addReg(LMC.VccReg, RegState::Define)
                  .addImm(0) // src0 modifiers
                  .add(Op1)
                  .addImm(0) // src1 modifiers
@@ -898,9 +1057,9 @@ MachineInstr *SIWholeQuadMode::lowerKillF32(MachineInstr &MI) {
   }
 
   MachineInstr *MaskUpdateMI =
-      BuildMI(MBB, MI, DL, TII->get(AndN2Opc), LiveMaskReg)
+      BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), LiveMaskReg)
           .addReg(LiveMaskReg)
-          .addReg(VCC);
+          .addReg(LMC.VccReg);
 
   // State of SCC represents whether any lanes are live in mask,
   // if SCC is 0 then no lanes will be alive anymore.
@@ -908,11 +1067,16 @@ MachineInstr *SIWholeQuadMode::lowerKillF32(MachineInstr &MI) {
       BuildMI(MBB, MI, DL, TII->get(AMDGPU::SI_EARLY_TERMINATE_SCC0));
 
   MachineInstr *ExecMaskMI =
-      BuildMI(MBB, MI, DL, TII->get(AndN2Opc), Exec).addReg(Exec).addReg(VCC);
+      BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), LMC.ExecReg)
+          .addReg(LMC.ExecReg)
+          .addReg(LMC.VccReg)
+          .setOperandDead(3);
 
   assert(MBB.succ_size() == 1);
 
   // Update live intervals
+  LIS->removeAllRegUnitsForPhysReg(LMC.VccReg);
+
   LIS->ReplaceMachineInstrInMaps(MI, *VcmpMI);
   MBB.remove(&MI);
 
@@ -942,16 +1106,16 @@ MachineInstr *SIWholeQuadMode::lowerKillI1(MachineInstr &MI, bool IsWQM) {
   if (Op.isImm()) {
     if (Op.getImm() == KillVal) {
       // Static: all active lanes are killed
-      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(AndN2Opc), LiveMaskReg)
+      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), LiveMaskReg)
                          .addReg(LiveMaskReg)
-                         .addReg(Exec);
+                         .addReg(LMC.ExecReg);
     } else {
       // Static: kill does nothing
       bool IsLastTerminator = std::next(MI.getIterator()) == MBB.end();
       if (!IsLastTerminator) {
         LIS->RemoveMachineInstrFromMaps(MI);
       } else {
-        assert(MBB.succ_size() == 1 && MI.getOpcode() != AMDGPU::SI_DEMOTE_I1);
+        assert(MBB.succ_size() == 1);
         MachineInstr *NewTerm = BuildMI(MBB, MI, DL, TII->get(AMDGPU::S_BRANCH))
                                     .addMBB(*MBB.succ_begin());
         LIS->ReplaceMachineInstrInMaps(MI, *NewTerm);
@@ -964,14 +1128,16 @@ MachineInstr *SIWholeQuadMode::lowerKillI1(MachineInstr &MI, bool IsWQM) {
       // Op represents live lanes after kill,
       // so exec mask needs to be factored in.
       TmpReg = MRI->createVirtualRegister(TRI->getBoolRC());
-      ComputeKilledMaskMI =
-          BuildMI(MBB, MI, DL, TII->get(AndN2Opc), TmpReg).addReg(Exec).add(Op);
-      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(AndN2Opc), LiveMaskReg)
+      ComputeKilledMaskMI = BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), TmpReg)
+                                .addReg(LMC.ExecReg)
+                                .add(Op)
+                                .setOperandDead(3);
+      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), LiveMaskReg)
                          .addReg(LiveMaskReg)
                          .addReg(TmpReg);
     } else {
       // Op represents lanes to kill
-      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(AndN2Opc), LiveMaskReg)
+      MaskUpdateMI = BuildMI(MBB, MI, DL, TII->get(LMC.AndN2Opc), LiveMaskReg)
                          .addReg(LiveMaskReg)
                          .add(Op);
     }
@@ -990,24 +1156,29 @@ MachineInstr *SIWholeQuadMode::lowerKillI1(MachineInstr &MI, bool IsWQM) {
   if (IsDemote) {
     // Demote - deactivate quads with only helper lanes
     LiveMaskWQM = MRI->createVirtualRegister(TRI->getBoolRC());
-    WQMMaskMI =
-        BuildMI(MBB, MI, DL, TII->get(WQMOpc), LiveMaskWQM).addReg(LiveMaskReg);
-    NewTerm = BuildMI(MBB, MI, DL, TII->get(AndOpc), Exec)
-                  .addReg(Exec)
-                  .addReg(LiveMaskWQM);
+    WQMMaskMI = BuildMI(MBB, MI, DL, TII->get(LMC.WQMOpc), LiveMaskWQM)
+                    .addReg(LiveMaskReg)
+                    .setOperandDead(2);
+    NewTerm = BuildMI(MBB, MI, DL, TII->get(LMC.AndOpc), LMC.ExecReg)
+                  .addReg(LMC.ExecReg)
+                  .addReg(LiveMaskWQM)
+                  .setOperandDead(3);
   } else {
     // Kill - deactivate lanes no longer in live mask
     if (Op.isImm()) {
-      unsigned MovOpc = ST->isWave32() ? AMDGPU::S_MOV_B32 : AMDGPU::S_MOV_B64;
-      NewTerm = BuildMI(MBB, &MI, DL, TII->get(MovOpc), Exec).addImm(0);
-    } else if (!IsWQM) {
-      NewTerm = BuildMI(MBB, &MI, DL, TII->get(AndOpc), Exec)
-                    .addReg(Exec)
-                    .addReg(LiveMaskReg);
-    } else {
-      unsigned Opcode = KillVal ? AndN2Opc : AndOpc;
       NewTerm =
-          BuildMI(MBB, &MI, DL, TII->get(Opcode), Exec).addReg(Exec).add(Op);
+          BuildMI(MBB, &MI, DL, TII->get(LMC.MovOpc), LMC.ExecReg).addImm(0);
+    } else if (!IsWQM) {
+      NewTerm = BuildMI(MBB, &MI, DL, TII->get(LMC.AndOpc), LMC.ExecReg)
+                    .addReg(LMC.ExecReg)
+                    .addReg(LiveMaskReg)
+                    .setOperandDead(3);
+    } else {
+      unsigned Opcode = KillVal ? LMC.AndN2Opc : LMC.AndOpc;
+      NewTerm = BuildMI(MBB, &MI, DL, TII->get(Opcode), LMC.ExecReg)
+                    .addReg(LMC.ExecReg)
+                    .add(Op)
+                    .setOperandDead(3);
     }
   }
 
@@ -1052,6 +1223,14 @@ void SIWholeQuadMode::lowerBlock(MachineBasicBlock &MBB, BlockInfo &BI) {
 
   for (MachineInstr &MI : llvm::make_early_inc_range(
            llvm::make_range(MBB.getFirstNonPHI(), MBB.end()))) {
+    if ((State & StateStrict) && !MI.isMetaInstruction()) {
+      StrictInstrs.insert(&MI);
+      for (MachineOperand &MO : MI.defs()) {
+        const Register Reg = MO.getReg();
+        if (Reg.isVirtual() && SIRegisterInfo::hasVGPRs(MRI->getRegClass(Reg)))
+          StrictDefs.push_back(&MO);
+      }
+    }
     auto MIState = StateTransition.find(&MI);
     if (MIState != StateTransition.end())
       State = MIState->second;
@@ -1105,10 +1284,15 @@ MachineBasicBlock::iterator SIWholeQuadMode::prepareInsertion(
   LiveRange &LR =
       LIS->getRegUnit(*TRI->regunits(MCRegister::from(AMDGPU::SCC)).begin());
   auto MBBE = MBB.end();
-  SlotIndex FirstIdx = First != MBBE ? LIS->getInstructionIndex(*First)
-                                     : LIS->getMBBEndIdx(&MBB);
-  SlotIndex LastIdx =
-      Last != MBBE ? LIS->getInstructionIndex(*Last) : LIS->getMBBEndIdx(&MBB);
+  // Skip debug instructions when getting slot indices, as they don't have
+  // entries in the slot index map.
+  auto FirstNonDbg = skipDebugInstructionsForward(First, MBBE);
+  auto LastNonDbg = skipDebugInstructionsForward(Last, MBBE);
+  SlotIndex FirstIdx = FirstNonDbg != MBBE
+                           ? LIS->getInstructionIndex(*FirstNonDbg)
+                           : LIS->getMBBEndIdx(&MBB);
+  SlotIndex LastIdx = LastNonDbg != MBBE ? LIS->getInstructionIndex(*LastNonDbg)
+                                         : LIS->getMBBEndIdx(&MBB);
   SlotIndex Idx = PreferLast ? LastIdx : FirstIdx;
   const LiveRange::Segment *S;
 
@@ -1125,8 +1309,8 @@ MachineBasicBlock::iterator SIWholeQuadMode::prepareInsertion(
     } else {
       MachineInstr *EndMI = LIS->getInstructionFromIndex(S->end.getBaseIndex());
       assert(EndMI && "Segment does not end on valid instruction");
-      auto NextI = std::next(EndMI->getIterator());
-      if (NextI == MBB.end())
+      auto NextI = next_nodbg(EndMI->getIterator(), MBB.instr_end());
+      if (NextI == MBB.instr_end())
         break;
       SlotIndex Next = LIS->getInstructionIndex(*NextI);
       if (Next > LastIdx)
@@ -1180,33 +1364,41 @@ void SIWholeQuadMode::toExact(MachineBasicBlock &MBB,
     }
   }
 
+  const DebugLoc &DL = MBB.findDebugLoc(Before);
   MachineInstr *MI;
 
   if (SaveWQM) {
-    unsigned Opcode = IsTerminator ? AndSaveExecTermOpc : AndSaveExecOpc;
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(Opcode), SaveWQM)
-             .addReg(LiveMaskReg);
+    unsigned Opcode =
+        IsTerminator ? LMC.AndSaveExecTermOpc : LMC.AndSaveExecOpc;
+    MI = BuildMI(MBB, Before, DL, TII->get(Opcode), SaveWQM)
+             .addReg(LiveMaskReg)
+             .setOperandDead(3);
   } else {
-    unsigned Opcode = IsTerminator ? AndTermOpc : AndOpc;
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(Opcode), Exec)
-             .addReg(Exec)
-             .addReg(LiveMaskReg);
+    unsigned Opcode = IsTerminator ? LMC.AndTermOpc : LMC.AndOpc;
+    MI = BuildMI(MBB, Before, DL, TII->get(Opcode), LMC.ExecReg)
+             .addReg(LMC.ExecReg)
+             .addReg(LiveMaskReg)
+             .setOperandDead(3);
   }
 
   LIS->InsertMachineInstrInMaps(*MI);
+  LIS->removeAllRegUnitsForPhysReg(AMDGPU::EXEC);
   StateTransition[MI] = StateExact;
 }
 
 void SIWholeQuadMode::toWQM(MachineBasicBlock &MBB,
                             MachineBasicBlock::iterator Before,
                             Register SavedWQM) {
+  const DebugLoc &DL = MBB.findDebugLoc(Before);
   MachineInstr *MI;
 
   if (SavedWQM) {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(AMDGPU::COPY), Exec)
+    MI = BuildMI(MBB, Before, DL, TII->get(AMDGPU::COPY), LMC.ExecReg)
              .addReg(SavedWQM);
   } else {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(WQMOpc), Exec).addReg(Exec);
+    MI = BuildMI(MBB, Before, DL, TII->get(LMC.WQMOpc), LMC.ExecReg)
+             .addReg(LMC.ExecReg)
+             .setOperandDead(2);
   }
 
   LIS->InsertMachineInstrInMaps(*MI);
@@ -1221,14 +1413,16 @@ void SIWholeQuadMode::toStrictMode(MachineBasicBlock &MBB,
   assert(StrictStateNeeded == StateStrictWWM ||
          StrictStateNeeded == StateStrictWQM);
 
+  const DebugLoc &DL = MBB.findDebugLoc(Before);
+
   if (StrictStateNeeded == StateStrictWWM) {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(AMDGPU::ENTER_STRICT_WWM),
-                 SaveOrig)
-             .addImm(-1);
+    MI = BuildMI(MBB, Before, DL, TII->get(AMDGPU::ENTER_STRICT_WWM), SaveOrig)
+             .addImm(-1)
+             .setOperandDead(3);
   } else {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(AMDGPU::ENTER_STRICT_WQM),
-                 SaveOrig)
-             .addImm(-1);
+    MI = BuildMI(MBB, Before, DL, TII->get(AMDGPU::ENTER_STRICT_WQM), SaveOrig)
+             .addImm(-1)
+             .setOperandDead(3);
   }
   LIS->InsertMachineInstrInMaps(*MI);
   StateTransition[MI] = StrictStateNeeded;
@@ -1244,14 +1438,16 @@ void SIWholeQuadMode::fromStrictMode(MachineBasicBlock &MBB,
   assert(CurrentStrictState == StateStrictWWM ||
          CurrentStrictState == StateStrictWQM);
 
+  const DebugLoc &DL = MBB.findDebugLoc(Before);
+
   if (CurrentStrictState == StateStrictWWM) {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(AMDGPU::EXIT_STRICT_WWM),
-                 Exec)
-             .addReg(SavedOrig);
+    MI =
+        BuildMI(MBB, Before, DL, TII->get(AMDGPU::EXIT_STRICT_WWM), LMC.ExecReg)
+            .addReg(SavedOrig);
   } else {
-    MI = BuildMI(MBB, Before, DebugLoc(), TII->get(AMDGPU::EXIT_STRICT_WQM),
-                 Exec)
-             .addReg(SavedOrig);
+    MI =
+        BuildMI(MBB, Before, DL, TII->get(AMDGPU::EXIT_STRICT_WQM), LMC.ExecReg)
+            .addReg(SavedOrig);
   }
   LIS->InsertMachineInstrInMaps(*MI);
   StateTransition[MI] = NonStrictState;
@@ -1280,7 +1476,7 @@ void SIWholeQuadMode::processBlock(MachineBasicBlock &MBB, BlockInfo &BI,
   if (IsEntry) {
     // Skip the instruction that saves LiveMask
     if (II != IE && II->getOpcode() == AMDGPU::COPY &&
-        II->getOperand(1).getReg() == TRI->getExec())
+        II->getOperand(1).getReg() == LMC.ExecReg)
       ++II;
   }
 
@@ -1421,13 +1617,14 @@ void SIWholeQuadMode::processBlock(MachineBasicBlock &MBB, BlockInfo &BI,
 
         toStrictMode(MBB, Before, SavedNonStrictReg, Needs);
         State = Needs;
+        BI.NeedsLowering = true;
       } else {
         if (WQMToExact) {
           if (!WQMFromExec && (OutNeeds & StateWQM)) {
             assert(!SavedWQMReg);
             SavedWQMReg = MRI->createVirtualRegister(BoolRC);
           }
-
+          Before = skipDebugInstructionsForward(Before, MBB.end());
           toExact(MBB, Before, SavedWQMReg);
           State = StateExact;
         } else if (ExactToWQM) {
@@ -1565,18 +1762,15 @@ bool SIWholeQuadMode::lowerKillInstrs(bool IsWQM) {
 
 void SIWholeQuadMode::lowerInitExec(MachineInstr &MI) {
   MachineBasicBlock *MBB = MI.getParent();
-  bool IsWave32 = ST->isWave32();
 
   if (MI.getOpcode() == AMDGPU::SI_INIT_WHOLE_WAVE) {
     assert(MBB == &MBB->getParent()->front() &&
            "init whole wave not in entry block");
     Register EntryExec = MRI->createVirtualRegister(TRI->getBoolRC());
-    MachineInstr *SaveExec =
-        BuildMI(*MBB, MBB->begin(), MI.getDebugLoc(),
-                TII->get(IsWave32 ? AMDGPU::S_OR_SAVEEXEC_B32
-                                  : AMDGPU::S_OR_SAVEEXEC_B64),
-                EntryExec)
-            .addImm(-1);
+    MachineInstr *SaveExec = BuildMI(*MBB, MBB->begin(), MI.getDebugLoc(),
+                                     TII->get(LMC.OrSaveExecOpc), EntryExec)
+                                 .addImm(-1)
+                                 .setOperandDead(3);
 
     // Replace all uses of MI's destination reg with EntryExec.
     MRI->replaceRegWith(MI.getOperand(0).getReg(), EntryExec);
@@ -1596,11 +1790,9 @@ void SIWholeQuadMode::lowerInitExec(MachineInstr &MI) {
 
   if (MI.getOpcode() == AMDGPU::SI_INIT_EXEC) {
     // This should be before all vector instructions.
-    MachineInstr *InitMI =
-        BuildMI(*MBB, MBB->begin(), MI.getDebugLoc(),
-                TII->get(IsWave32 ? AMDGPU::S_MOV_B32 : AMDGPU::S_MOV_B64),
-                Exec)
-            .addImm(MI.getOperand(0).getImm());
+    MachineInstr *InitMI = BuildMI(*MBB, MBB->begin(), MI.getDebugLoc(),
+                                   TII->get(LMC.MovOpc), LMC.ExecReg)
+                               .addImm(MI.getOperand(0).getImm());
     if (LIS) {
       LIS->RemoveMachineInstrFromMaps(MI);
       LIS->InsertMachineInstrInMaps(*InitMI);
@@ -1637,26 +1829,22 @@ void SIWholeQuadMode::lowerInitExec(MachineInstr &MI) {
   }
 
   // Insert instruction sequence at block beginning (before vector operations).
-  const DebugLoc DL = MI.getDebugLoc();
+  const DebugLoc &DL = MI.getDebugLoc();
   const unsigned WavefrontSize = ST->getWavefrontSize();
   const unsigned Mask = (WavefrontSize << 1) - 1;
   Register CountReg = MRI->createVirtualRegister(&AMDGPU::SGPR_32RegClass);
   auto BfeMI = BuildMI(*MBB, FirstMI, DL, TII->get(AMDGPU::S_BFE_U32), CountReg)
                    .addReg(InputReg)
-                   .addImm((MI.getOperand(1).getImm() & Mask) | 0x70000);
-  auto BfmMI =
-      BuildMI(*MBB, FirstMI, DL,
-              TII->get(IsWave32 ? AMDGPU::S_BFM_B32 : AMDGPU::S_BFM_B64), Exec)
-          .addReg(CountReg)
-          .addImm(0);
+                   .addImm((MI.getOperand(1).getImm() & Mask) | 0x70000)
+                   .setOperandDead(3);
+  auto BfmMI = BuildMI(*MBB, FirstMI, DL, TII->get(LMC.BfmOpc), LMC.ExecReg)
+                   .addReg(CountReg)
+                   .addImm(0);
   auto CmpMI = BuildMI(*MBB, FirstMI, DL, TII->get(AMDGPU::S_CMP_EQ_U32))
-                   .addReg(CountReg, RegState::Kill)
+                   .addReg(CountReg)
                    .addImm(WavefrontSize);
   auto CmovMI =
-      BuildMI(*MBB, FirstMI, DL,
-              TII->get(IsWave32 ? AMDGPU::S_CMOV_B32 : AMDGPU::S_CMOV_B64),
-              Exec)
-          .addImm(-1);
+      BuildMI(*MBB, FirstMI, DL, TII->get(LMC.CMovOpc), LMC.ExecReg).addImm(-1);
 
   if (!LIS) {
     MI.eraseFromParent();
@@ -1710,31 +1898,13 @@ bool SIWholeQuadMode::run(MachineFunction &MF) {
   InitExecInstrs.clear();
   SetInactiveInstrs.clear();
   StateTransition.clear();
-
-  if (ST->isWave32()) {
-    AndOpc = AMDGPU::S_AND_B32;
-    AndTermOpc = AMDGPU::S_AND_B32_term;
-    AndN2Opc = AMDGPU::S_ANDN2_B32;
-    XorOpc = AMDGPU::S_XOR_B32;
-    AndSaveExecOpc = AMDGPU::S_AND_SAVEEXEC_B32;
-    AndSaveExecTermOpc = AMDGPU::S_AND_SAVEEXEC_B32_term;
-    WQMOpc = AMDGPU::S_WQM_B32;
-    Exec = AMDGPU::EXEC_LO;
-  } else {
-    AndOpc = AMDGPU::S_AND_B64;
-    AndTermOpc = AMDGPU::S_AND_B64_term;
-    AndN2Opc = AMDGPU::S_ANDN2_B64;
-    XorOpc = AMDGPU::S_XOR_B64;
-    AndSaveExecOpc = AMDGPU::S_AND_SAVEEXEC_B64;
-    AndSaveExecTermOpc = AMDGPU::S_AND_SAVEEXEC_B64_term;
-    WQMOpc = AMDGPU::S_WQM_B64;
-    Exec = AMDGPU::EXEC;
-  }
+  StrictInstrs.clear();
+  StrictDefs.clear();
 
   const char GlobalFlags = analyzeFunction(MF);
   bool Changed = false;
 
-  LiveMaskReg = Exec;
+  LiveMaskReg = LMC.ExecReg;
 
   MachineBasicBlock &Entry = MF.front();
   MachineBasicBlock::iterator EntryMI = lowerInitExecInstrs(Entry, Changed);
@@ -1748,7 +1918,7 @@ bool SIWholeQuadMode::run(MachineFunction &MF) {
     LiveMaskReg = MRI->createVirtualRegister(TRI->getBoolRC());
     MachineInstr *MI =
         BuildMI(Entry, EntryMI, DebugLoc(), TII->get(AMDGPU::COPY), LiveMaskReg)
-            .addReg(Exec);
+            .addReg(LMC.ExecReg);
     LIS->InsertMachineInstrInMaps(*MI);
     Changed = true;
   }
@@ -1779,8 +1949,10 @@ bool SIWholeQuadMode::run(MachineFunction &MF) {
     Changed |= lowerKillInstrs(false);
   } else if (GlobalFlags == StateWQM) {
     // Shader only needs WQM
-    auto MI = BuildMI(Entry, EntryMI, DebugLoc(), TII->get(WQMOpc), Exec)
-                  .addReg(Exec);
+    auto MI =
+        BuildMI(Entry, EntryMI, DebugLoc(), TII->get(LMC.WQMOpc), LMC.ExecReg)
+            .addReg(LMC.ExecReg)
+            .setOperandDead(2);
     LIS->InsertMachineInstrInMaps(*MI);
     lowerKillInstrs(true);
     Changed = true;
@@ -1794,11 +1966,12 @@ bool SIWholeQuadMode::run(MachineFunction &MF) {
     // Lowering blocks causes block splitting so perform as a second pass.
     for (auto &BII : Blocks)
       lowerBlock(*BII.first, BII.second);
+    fixStrictLiveness();
     Changed = true;
   }
 
   // Compute live range for live mask
-  if (LiveMaskReg != Exec)
+  if (LiveMaskReg != LMC.ExecReg)
     LIS->createAndComputeVirtRegInterval(LiveMaskReg);
 
   // Physical registers like SCC aren't tracked by default anyway, so just
@@ -1815,8 +1988,8 @@ bool SIWholeQuadMode::run(MachineFunction &MF) {
 
 bool SIWholeQuadModeLegacy::runOnMachineFunction(MachineFunction &MF) {
   LiveIntervals *LIS = &getAnalysis<LiveIntervalsWrapperPass>().getLIS();
-  auto *MDTWrapper = getAnalysisIfAvailable<MachineDominatorTreeWrapperPass>();
-  MachineDominatorTree *MDT = MDTWrapper ? &MDTWrapper->getDomTree() : nullptr;
+  MachineDominatorTree *MDT =
+      &getAnalysis<MachineDominatorTreeWrapperPass>().getDomTree();
   auto *PDTWrapper =
       getAnalysisIfAvailable<MachinePostDominatorTreeWrapperPass>();
   MachinePostDominatorTree *PDT =
@@ -1831,8 +2004,7 @@ SIWholeQuadModePass::run(MachineFunction &MF,
   MFPropsModifier _(*this, MF);
 
   LiveIntervals *LIS = &MFAM.getResult<LiveIntervalsAnalysis>(MF);
-  MachineDominatorTree *MDT =
-      MFAM.getCachedResult<MachineDominatorTreeAnalysis>(MF);
+  MachineDominatorTree *MDT = &MFAM.getResult<MachineDominatorTreeAnalysis>(MF);
   MachinePostDominatorTree *PDT =
       MFAM.getCachedResult<MachinePostDominatorTreeAnalysis>(MF);
   SIWholeQuadMode Impl(MF, LIS, MDT, PDT);

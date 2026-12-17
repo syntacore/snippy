@@ -1,17 +1,25 @@
+<<<<<<< HEAD
 //===-- RISCVAsmPrinter.h - Interface of RISC-V Asm Printer-----*- C++ -*-===//
+=======
+//===----------------------------------------------------------------------===//
+>>>>>>> upstream-tot/main
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+<<<<<<< HEAD
 //
 //
 //===----------------------------------------------------------------------===//
+=======
+>>>>>>> upstream-tot/main
 
 #ifndef LLVM_LIB_TARGET_RISCV_RISCVASMPRINTER_H
 #define LLVM_LIB_TARGET_RISCV_RISCVASMPRINTER_H
 
+<<<<<<< HEAD
 #include "RISCVTargetMachine.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/MC/MCStreamer.h"
@@ -93,3 +101,33 @@ private:
 };
 
 #endif
+=======
+#include "llvm/CodeGen/MachineFunctionAnalysisManager.h"
+#include "llvm/IR/Analysis.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/PassManager.h"
+
+namespace llvm {
+
+class RISCVAsmPrinterBeginPass
+    : public RequiredPassInfoMixin<RISCVAsmPrinterBeginPass> {
+public:
+  PreservedAnalyses run(Module &M, ModuleAnalysisManager &MAM);
+};
+
+class RISCVAsmPrinterPass : public RequiredPassInfoMixin<RISCVAsmPrinterPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+class RISCVAsmPrinterEndPass
+    : public RequiredPassInfoMixin<RISCVAsmPrinterEndPass> {
+public:
+  PreservedAnalyses run(Module &M, ModuleAnalysisManager &MAM);
+};
+
+} // namespace llvm
+
+#endif // LLVM_LIB_TARGET_RISCV_RISCVASMPRINTER_H
+>>>>>>> upstream-tot/main

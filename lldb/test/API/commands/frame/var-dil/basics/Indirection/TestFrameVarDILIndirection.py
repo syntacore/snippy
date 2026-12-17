@@ -24,7 +24,6 @@ class TestFrameVarDILIndirection(TestBase):
             self, "Set a breakpoint here", lldb.SBFileSpec("main.cpp")
         )
 
-        self.runCmd("settings set target.experimental.use-DIL true")
         self.expect_var_path("*p", value="1")
         self.expect_var_path("p", type="int *")
         self.expect_var_path("*my_p", value="1")
@@ -35,7 +34,7 @@ class TestFrameVarDILIndirection(TestBase):
         self.expect(
             "frame variable '*1'",
             error=True,
-            substrs=["Unexpected token: <'1' (numeric_constant)>"],
+            substrs=["dereference failed: not a pointer, reference or array type"],
         )
         self.expect(
             "frame variable '*val'",

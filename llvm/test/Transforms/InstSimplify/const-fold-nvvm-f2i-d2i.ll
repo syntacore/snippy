@@ -334,8 +334,7 @@ define i32 @test_neg_1_5_d2i_rz() {
 ;+-------------------------------------------------------------+
 define i32 @test_neg_1_5_f2ui_rm() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rm() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rm(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rm(float -1.5)
   ret i32 %res
@@ -343,8 +342,7 @@ define i32 @test_neg_1_5_f2ui_rm() {
 
 define i32 @test_neg_1_5_f2ui_rn() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rn() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rn(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rn(float -1.5)
   ret i32 %res
@@ -353,8 +351,7 @@ define i32 @test_neg_1_5_f2ui_rn() {
 
 define i32 @test_neg_1_5_f2ui_rp() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rp() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rp(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rp(float -1.5)
   ret i32 %res
@@ -362,8 +359,7 @@ define i32 @test_neg_1_5_f2ui_rp() {
 
 define i32 @test_neg_1_5_f2ui_rz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rz(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rz(float -1.5)
   ret i32 %res
@@ -374,8 +370,7 @@ define i32 @test_neg_1_5_f2ui_rz() {
 ;+-------------------------------------------------------------+
 define i32 @test_neg_1_5_f2ui_rm_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rm_ftz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rm.ftz(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rm.ftz(float -1.5)
   ret i32 %res
@@ -383,8 +378,7 @@ define i32 @test_neg_1_5_f2ui_rm_ftz() {
 
 define i32 @test_neg_1_5_f2ui_rn_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rn_ftz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rn.ftz(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rn.ftz(float -1.5)
   ret i32 %res
@@ -392,8 +386,7 @@ define i32 @test_neg_1_5_f2ui_rn_ftz() {
 
 define i32 @test_neg_1_5_f2ui_rp_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rp_ftz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rp.ftz(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rp.ftz(float -1.5)
   ret i32 %res
@@ -401,8 +394,7 @@ define i32 @test_neg_1_5_f2ui_rp_ftz() {
 
 define i32 @test_neg_1_5_f2ui_rz_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_f2ui_rz_ftz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rz.ftz(float -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.f2ui.rz.ftz(float -1.5)
   ret i32 %res
@@ -412,8 +404,7 @@ define i32 @test_neg_1_5_f2ui_rz_ftz() {
 ;+-------------------------------------------------------------+
 define i32 @test_neg_1_5_d2ui_rm() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_d2ui_rm() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.d2ui.rm(double -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.d2ui.rm(double -1.5)
   ret i32 %res
@@ -421,8 +412,7 @@ define i32 @test_neg_1_5_d2ui_rm() {
 
 define i32 @test_neg_1_5_d2ui_rn() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_d2ui_rn() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.d2ui.rn(double -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.d2ui.rn(double -1.5)
   ret i32 %res
@@ -431,8 +421,7 @@ define i32 @test_neg_1_5_d2ui_rn() {
 
 define i32 @test_neg_1_5_d2ui_rp() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_d2ui_rp() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.d2ui.rp(double -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.d2ui.rp(double -1.5)
   ret i32 %res
@@ -440,8 +429,7 @@ define i32 @test_neg_1_5_d2ui_rp() {
 
 define i32 @test_neg_1_5_d2ui_rz() {
 ; CHECK-LABEL: define i32 @test_neg_1_5_d2ui_rz() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.d2ui.rz(double -1.500000e+00)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.d2ui.rz(double -1.5)
   ret i32 %res
@@ -526,34 +514,34 @@ define i32 @test_nan_f2i_rz_ftz() {
 ;+-------------------------------------------------------------+
 define i32 @test_nan_d2i_rm() {
 ; CHECK-LABEL: define i32 @test_nan_d2i_rm() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2i.rm(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2i.rm(double -qnan)
   ret i32 %res
 }
 
 define i32 @test_nan_d2i_rn() {
 ; CHECK-LABEL: define i32 @test_nan_d2i_rn() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2i.rn(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2i.rn(double -qnan)
   ret i32 %res
 }
 
 
 define i32 @test_nan_d2i_rp() {
 ; CHECK-LABEL: define i32 @test_nan_d2i_rp() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2i.rp(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2i.rp(double -qnan)
   ret i32 %res
 }
 
 define i32 @test_nan_d2i_rz() {
 ; CHECK-LABEL: define i32 @test_nan_d2i_rz() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2i.rz(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2i.rz(double -qnan)
   ret i32 %res
 }
 
@@ -632,34 +620,34 @@ define i32 @test_nan_f2ui_rz_ftz() {
 ;+-------------------------------------------------------------+
 define i32 @test_nan_d2ui_rm() {
 ; CHECK-LABEL: define i32 @test_nan_d2ui_rm() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2ui.rm(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2ui.rm(double -qnan)
   ret i32 %res
 }
 
 define i32 @test_nan_d2ui_rn() {
 ; CHECK-LABEL: define i32 @test_nan_d2ui_rn() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2ui.rn(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2ui.rn(double -qnan)
   ret i32 %res
 }
 
 
 define i32 @test_nan_d2ui_rp() {
 ; CHECK-LABEL: define i32 @test_nan_d2ui_rp() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2ui.rp(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2ui.rp(double -qnan)
   ret i32 %res
 }
 
 define i32 @test_nan_d2ui_rz() {
 ; CHECK-LABEL: define i32 @test_nan_d2ui_rz() {
-; CHECK-NEXT:    ret i32 0
+; CHECK-NEXT:    ret i32 -2147483648
 ;
-  %res = call i32 @llvm.nvvm.d2ui.rz(double 0xFFF8000000000000)
+  %res = call i32 @llvm.nvvm.d2ui.rz(double -qnan)
   ret i32 %res
 }
 
@@ -674,7 +662,7 @@ define i32 @test_pos_subnormal_f2i_rm() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rm() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rm(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rm(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -682,7 +670,7 @@ define i32 @test_pos_subnormal_f2i_rn() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rn() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rn(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rn(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -691,7 +679,7 @@ define i32 @test_pos_subnormal_f2i_rp() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rp() {
 ; CHECK-NEXT:    ret i32 1
 ;
-  %res = call i32 @llvm.nvvm.f2i.rp(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rp(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -699,7 +687,7 @@ define i32 @test_pos_subnormal_f2i_rz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -710,7 +698,7 @@ define i32 @test_pos_subnormal_f2i_rm_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rm_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rm.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rm.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -718,7 +706,7 @@ define i32 @test_pos_subnormal_f2i_rn_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rn_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rn.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rn.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -726,7 +714,7 @@ define i32 @test_pos_subnormal_f2i_rp_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rp_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rp.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rp.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -734,7 +722,7 @@ define i32 @test_pos_subnormal_f2i_rz_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2i_rz_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rz.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rz.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 ;+-------------------------------------------------------------+
@@ -780,7 +768,7 @@ define i32 @test_pos_subnormal_f2ui_rm() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rm() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rm(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rm(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -788,7 +776,7 @@ define i32 @test_pos_subnormal_f2ui_rn() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rn() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rn(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rn(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -797,7 +785,7 @@ define i32 @test_pos_subnormal_f2ui_rp() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rp() {
 ; CHECK-NEXT:    ret i32 1
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rp(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rp(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -805,7 +793,7 @@ define i32 @test_pos_subnormal_f2ui_rz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -816,7 +804,7 @@ define i32 @test_pos_subnormal_f2ui_rm_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rm_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rm.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rm.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -824,7 +812,7 @@ define i32 @test_pos_subnormal_f2ui_rn_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rn_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rn.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rn.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -832,7 +820,7 @@ define i32 @test_pos_subnormal_f2ui_rp_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rp_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rp.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rp.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 
@@ -840,7 +828,7 @@ define i32 @test_pos_subnormal_f2ui_rz_ftz() {
 ; CHECK-LABEL: define i32 @test_pos_subnormal_f2ui_rz_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rz.ftz(float 0x380FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rz.ftz(float f0x007FFFFF)
   ret i32 %res
 }
 ;+-------------------------------------------------------------+
@@ -890,7 +878,7 @@ define i32 @test_neg_subnormal_f2i_rm() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rm() {
 ; CHECK-NEXT:    ret i32 -1
 ;
-  %res = call i32 @llvm.nvvm.f2i.rm(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rm(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -898,7 +886,7 @@ define i32 @test_neg_subnormal_f2i_rn() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rn() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rn(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rn(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -907,7 +895,7 @@ define i32 @test_neg_subnormal_f2i_rp() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rp() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rp(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rp(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -915,7 +903,7 @@ define i32 @test_neg_subnormal_f2i_rz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -926,7 +914,7 @@ define i32 @test_neg_subnormal_f2i_rm_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rm_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rm.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rm.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -934,7 +922,7 @@ define i32 @test_neg_subnormal_f2i_rn_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rn_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rn.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rn.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -942,7 +930,7 @@ define i32 @test_neg_subnormal_f2i_rp_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rp_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rp.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rp.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -950,7 +938,7 @@ define i32 @test_neg_subnormal_f2i_rz_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2i_rz_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2i.rz.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2i.rz.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 ;+-------------------------------------------------------------+
@@ -994,10 +982,9 @@ define i32 @test_neg_subnormal_d2i_rz() {
 ;+-------------------------------------------------------------+
 define i32 @test_neg_subnormal_f2ui_rm() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rm() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.f2ui.rm(float 0xB80FFFFFC0000000)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rm(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rm(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1005,7 +992,7 @@ define i32 @test_neg_subnormal_f2ui_rn() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rn() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rn(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rn(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1014,7 +1001,7 @@ define i32 @test_neg_subnormal_f2ui_rp() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rp() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rp(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rp(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1022,7 +1009,7 @@ define i32 @test_neg_subnormal_f2ui_rz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1033,7 +1020,7 @@ define i32 @test_neg_subnormal_f2ui_rm_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rm_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rm.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rm.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1041,7 +1028,7 @@ define i32 @test_neg_subnormal_f2ui_rn_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rn_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rn.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rn.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1049,7 +1036,7 @@ define i32 @test_neg_subnormal_f2ui_rp_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rp_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rp.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rp.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 
@@ -1057,7 +1044,7 @@ define i32 @test_neg_subnormal_f2ui_rz_ftz() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_f2ui_rz_ftz() {
 ; CHECK-NEXT:    ret i32 0
 ;
-  %res = call i32 @llvm.nvvm.f2ui.rz.ftz(float 0xB80FFFFFC0000000)
+  %res = call i32 @llvm.nvvm.f2ui.rz.ftz(float f0x807FFFFF)
   ret i32 %res
 }
 ;+-------------------------------------------------------------+
@@ -1065,8 +1052,7 @@ define i32 @test_neg_subnormal_f2ui_rz_ftz() {
 ;+-------------------------------------------------------------+
 define i32 @test_neg_subnormal_d2ui_rm() {
 ; CHECK-LABEL: define i32 @test_neg_subnormal_d2ui_rm() {
-; CHECK-NEXT:    [[RES:%.*]] = call i32 @llvm.nvvm.d2ui.rm(double 0x800FFFFFFFFFFFFF)
-; CHECK-NEXT:    ret i32 [[RES]]
+; CHECK-NEXT:    ret i32 0
 ;
   %res = call i32 @llvm.nvvm.d2ui.rm(double 0x800fffffffffffff)
   ret i32 %res
