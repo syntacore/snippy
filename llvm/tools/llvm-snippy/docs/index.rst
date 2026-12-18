@@ -3066,6 +3066,10 @@ Use the following settings to configure a call graph generation:
    functions (while the number of instructions in the main/entry
    function is specified by ``-num-instrs``).
 
+-  ``--randomize-ra (bool)`` |nbsp| -- |nbsp| Randomizes the register used for storing
+   return addresses in call instructions instead of using the one specified by ``redefine-ra``.
+   This option only affects anicllary functions. False by default.
+
 -  ``--call-graph-density=(int)`` |nbsp| -- |nbsp| Density of connections inside a call
    graph. Passing ``0`` will not generate any connections at all.
 
@@ -3090,6 +3094,7 @@ Following is the expected format of a call graph layout file:
    function-layers: <int>
    function-number: <int>
    num-instr-ancil: <int>
+   randomize-ra: <bool>
 
 Following is an example of settings for a call graph:
 
@@ -3170,11 +3175,25 @@ An example of the ``call-graph`` key:
        - name: fun1
          callees:
            - fun2
+         randomize-ra: true
        - name: fun2
          callees:
            - fun3
        - name: fun3
          external: true
+
+where:
+
+-  ``name`` |nbsp| -- |nbsp| Name of the function. It is a required field.
+
+-  ``callees`` |nbsp| -- |nbsp| List of functions called by this function. Empty by default.
+
+-  ``external`` |nbsp| -- |nbsp| If set to ``true``, the function is considered external
+   and will be emitted as a weak symbol. False by default.
+
+-  ``randomize-ra`` |nbsp| -- |nbsp| If set to ``true``, specifies that this function
+   should use a randomized register for storing the return address instead of the one
+   specified by ``redefine-ra``. False by default.
 
 The generated snippet includes a part of the trace:
 
