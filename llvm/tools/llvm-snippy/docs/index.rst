@@ -506,7 +506,7 @@ A sublayout file can include:
 
    .. container:: formalpara-title
 
-      **Example of ``layout-toplevel.yaml``:**
+      **Example of layout-toplevel.yaml:**
 
    ::
 
@@ -518,7 +518,7 @@ A sublayout file can include:
 
    .. container:: formalpara-title
 
-      **Example of ``sublayout-sections.yaml``:**
+      **Example of sublayout-sections.yaml:**
 
    ::
 
@@ -538,7 +538,7 @@ A sublayout file can include:
 
    .. container:: formalpara-title
 
-      **Example of ``sublayout-hist.yaml``:**
+      **Example of sublayout-hist.yaml:**
 
    ::
 
@@ -1444,8 +1444,8 @@ information that you provide:
 
    -  ``LD`` (load, double word) |nbsp| -- |nbsp| Access size 8 bytes
 
-      In this case, only the ``LB`` and ``LH`` instructions can use
-      addresses from this memory scheme.
+   In this case, only the ``LB`` and ``LH`` instructions can use
+   addresses from this memory scheme.
 
    For more details on the rules of vector instructions, refer to `RVV
    Instructions in Memory
@@ -1552,15 +1552,7 @@ For example, the base address is ``4``, and the selected scheme allows
 accesses ``0``, ``2``, ``4``, ``6``, ``8``. Snippy tries to generate
 offsets so that the base address + the offset equal ``0``, ``2``, ``4``,
 ``6``, ``8``. This way, for example, with the base address of ``4``, the
-following offsets are applicable:
-
--  ``-4``
-
--  ``-2``
-
--  ``0``
-
--  ``2``, etc.
+following offsets are applicable: ``-4``, ``-2``, ``0``, ``2``, etc.
 
 .. note::
 
@@ -2137,23 +2129,23 @@ Dumping Memory Access Scheme
 You can dump the used addresses and reuse them in later runs as the address
 scheme.
 
--  To dump the applied "positive" memory access scheme (namely, all
-   individually used addresses), use the
-   ``--dump-memory-accesses[=<filename>]`` option.
+To dump the applied "positive" memory access scheme (namely, all
+individually used addresses), use the
+``--dump-memory-accesses[=<filename>]`` option.
 
-   -  Example for collecting addresses:
+Example for collecting addresses:
 
-      ::
+::
 
-         ./llvm-snippy ./yml/layout-accgroups.yaml \
-            ./yml/memory-accgroups.yaml -seed=1 \
-            --dump-memory-accesses=acc.yaml --num-instrs=1000
+   ./llvm-snippy ./yml/layout-accgroups.yaml \
+      ./yml/memory-accgroups.yaml -seed=1 \
+      --dump-memory-accesses=acc.yaml --num-instrs=1000
 
--  To dump the applied "negative" memory access scheme (namely, all
-   individually used addresses), use the
-   ``--dump-memory-accesses-restricted[=<filename>]`` option. You can
-   then use it as a `negative memory
-   scheme <#negative-memory-scheme>`__ for future generator runs.
+To dump the applied "negative" memory access scheme (namely, all
+individually used addresses), use the
+``--dump-memory-accesses-restricted[=<filename>]`` option. You can
+then use it as a `negative memory
+scheme <#negative-memory-scheme>`__ for future generator runs.
 
 .. note::
 
@@ -2176,7 +2168,8 @@ You can use the ``-dump-memory-section`` option to:
 
    ::
 
-      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml --dump-memory-section=
+      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml \
+         --dump-memory-section=
 
    In this case, snippy dumps all ``rw`` sections, including the
    ancillary ones (for example, ``selfcheck`` and ``stack``).
@@ -2185,7 +2178,8 @@ You can use the ``-dump-memory-section`` option to:
 
    ::
 
-      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml --dump-memory-section=name,3,{rw}
+      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml \
+         --dump-memory-section=name,3,{rw}
 
    In this case, snippy dumps only the ``3`` and/or ``name`` sections if
    they are ``rw``.
@@ -2200,7 +2194,8 @@ You can use the ``-dump-memory-section`` option to:
 
    ::
 
-      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml --dump-memory-section={0x300F000-0x300f030}
+      ./llvm-snippy -mtriple=riscv64 ./yml/layout.yaml \
+         --dump-memory-section={0x300F000-0x300f030}
 
    .. note::
 
@@ -2412,7 +2407,7 @@ For example:
 
 .. _`_base_register_groups`:
 
-Base register groups
+Base Register Groups
 ~~~~~~~~~~~~~~~~~~~~
 
 You can specify opcodes of memory-access instructions that share
@@ -3998,7 +3993,8 @@ For example:
 
 ::
 
-   ./llvm-snippy examples/layout-example.yaml -seed=1 --init-regs-in-elf \
+   ./llvm-snippy examples/layout-example.yaml -seed=1 \
+      --init-regs-in-elf \
       --valuegram-operands-regs="./yml/valuegram.yaml"
 
 .. _`_operands_reinitialization`:
@@ -4318,7 +4314,7 @@ The options are:
 
 -  ``any``
 
-the return address register must be distinct from stack pointer register; be cautious when using
+The return address register must be distinct from stack pointer register; be cautious when using
 this option in pair with ``--redefine-sp``. The configuration error may occur if:
 
 - The same register is specified in both options. E.g. ``--redefine-ra=reg::X2 --redefine-sp=SP``
@@ -6230,11 +6226,11 @@ RISC-V architecture is supported with the following extensions. For the details,
 Specifics of Supported Extensions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Compressed instruction limitations
+Compressed Instruction Limitations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- The following instructions from **C** extension are not supported with
-  `-honor-target-abi <#generating-abi-with-respect-to-target>`__ option:
-  ``C_ADDI16SP``, ``C_ADDI4SPN``, ``C_LDSP``, ``C_LWSP``, ``C_SDSP``, and ``C_SWSP``.
+The following instructions from **C** extension are not supported with
+`-honor-target-abi <#generating-abi-with-respect-to-target>`__ option:
+``C_ADDI16SP``, ``C_ADDI4SPN``, ``C_LDSP``, ``C_LWSP``, ``C_SDSP``, and ``C_SWSP``.
 
 Svinval recommendations
 ^^^^^^^^^^^^^^^^^^^^^^^
