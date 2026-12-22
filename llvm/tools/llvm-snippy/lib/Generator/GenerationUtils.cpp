@@ -236,10 +236,11 @@ void selectMemoryOperands(
   Preselected.clear();
   Preselected.resize(InstrDesc.getNumOperands());
   for (const auto &&[Idx, MCOpInfo] : enumerate(InstrDesc.operands())) {
-    if (MCOpInfo.OperandType == MCOI::OperandType::OPERAND_MEMORY) {
+    auto OperandType = MCOpInfo.OperandType;
+    if (OperandType == MCOI::OperandType::OPERAND_MEMORY) {
       Preselected[Idx] = static_cast<Register>(BaseReg);
-    } else if (MCOpInfo.OperandType >=
-               MCOI::OperandType::OPERAND_FIRST_TARGET) {
+    } else if (OperandType >= MCOI::OperandType::OPERAND_FIRST_TARGET &&
+               MCOpInfo.RegClass == -1) {
       // FIXME: Here we just use the fact that RISC-V loads and stores from base
       // subset have only one target specific operand that is offset.
       auto MinStride = AI.MinStride;
@@ -426,15 +427,7 @@ void selectConcreteOffsets(
           auto &Tgt = ProgCtx.getLLVMState().getSnippyTarget();
           auto Concrete = Tgt.generateTargetOperand(
               InstrDesc, Idx, Operand.getImm(), ProgCtx, Cfg);
-          // Some targets concretize an "immediate" operand into a register
-          // (e.g. the RVV vmask operand becomes the V0 register). In that case
-          // the returned operand is not an immediate, so clear the preselection
-          // back to unset instead of keeping the original range: keeping the
-          // range here would trip the single-value assertion in
-          // getOffsetImmediate(), and emission (pregenerateOneOperand) legally
-          // re-derives the register from an unset operand.
-          if (!Concrete.isImm())
-            return planning::PreselectedOpInfo{};
+          assert(Concrete.isImm());
           return StridedImmediate(Concrete.getImm(), Concrete.getImm(),
                                   Operand.getImm().getStride());
         }

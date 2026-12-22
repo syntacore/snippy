@@ -10,7 +10,7 @@ options:
 
 include:
   - Inputs/sections.yaml
-  - Inputs/rvv-unit-little-lmul.yaml
+  - Inputs/rvv-unit-all.yaml
 
 histogram:
     - [LD, 1.0]
@@ -22,7 +22,7 @@ histogram:
 burst:
     mode: custom
     min-size: 4
-    max-size: 8
+    max-size: 6
     groupings:
       - [LD, VFADD_VF]
       - [SD, VFSUB_VF]

@@ -1218,8 +1218,7 @@ isPostprocessNeeded(const MCInstrDesc &InstrDesc,
                     ArrayRef<planning::PreselectedOpInfo> Preselected,
                     InstructionGenerationContext &IGC) {
   // 1. If any information about operands is provided from the caller, we
-  // won't
-  //    do any postprocessing.
+  //    won't do any postprocessing.
   if (!IGC.hasCfg<DefaultPolicyConfig>() ||
       !IGC.getCfg<DefaultPolicyConfig>().isApplyValuegramEachInstr())
     return Preselected.empty();

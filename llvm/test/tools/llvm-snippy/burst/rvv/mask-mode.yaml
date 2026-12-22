@@ -1,0 +1,32 @@
+# COM: This test checks that in the burst groups, there are both masked and
+#      unmasked variations of the same instruction.
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+
+include:
+  - Inputs/sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+burst:
+  mode: custom
+  min-size: 2
+  max-size: 4
+  groupings:
+    - [VLE8_V, VADD_VV]
+  base-register-groups:
+    - [VLE8_V]
+    - [VADD_VV]
+
+histogram:
+  - [VLE8_V, 2.0]
+  - [VADD_VV, 1.0]
+  - [ADD, 1.0]
+
+# CHECK: VADD_VV {{\$v[0-9]+}}, {{\$v[0-9]+}}, $noreg
+# CHECK: VADD_VV {{\$v[0-9]+}}, {{\$v[0-9]+}}, $v0

@@ -111,7 +111,6 @@ bool RISCVExpandSnippyPseudo::expandAuipcInstPair(
     unsigned SecondOpcode, unsigned DestReg) {
   MachineFunction *MF = MBB.getParent();
   MachineInstr &MI = *MBBI;
-  DebugLoc DL = MI.getDebugLoc();
   auto &SGCtx = getAnalysis<snippy::GeneratorContextWrapper>().getContext();
   auto &ProgCtx = SGCtx.getProgramContext();
   auto &State = ProgCtx.getLLVMState();
@@ -152,7 +151,6 @@ bool RISCVExpandSnippyPseudo::expandCM_JT(MachineBasicBlock &MBB,
 bool RISCVExpandSnippyPseudo::expandC_JRB(MachineBasicBlock &MBB,
                                           MachineBasicBlock::iterator MBBI) {
   MachineInstr &MI = *MBBI;
-  DebugLoc DL = MI.getDebugLoc();
   auto &SGCtx = getAnalysis<snippy::GeneratorContextWrapper>().getContext();
   auto &ProgCtx = SGCtx.getProgramContext();
   auto &State = ProgCtx.getLLVMState();

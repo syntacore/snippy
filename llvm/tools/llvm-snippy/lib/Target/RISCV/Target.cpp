@@ -463,7 +463,6 @@ getSEWXlenVLMaxSupportRVVMode(InstructionGenerationContext &IGC,
   // register, so an element must not be wider than one.
   auto SEW = std::min<unsigned>(ST.getELen(), ST.getXLen());
   const auto VL = RGC.getVLEN() / SEW;
-  APInt VM = APInt::getMaxValue(VL);
 
   RVVConfiguration Config = {{static_cast<VSEW>(SEW), VLMUL::LMUL_1, VL},
                              VMAMode::MU,
@@ -4250,11 +4249,7 @@ public:
                                         const LLVMState &State) const {
     auto Opcode = MIDesc.getOpcode();
     auto OperandType = MIDesc.operands()[OperandIdx].OperandType;
-    if (OperandType == RISCVOp::OPERAND_VMASK)
-      return MachineOperand::CreateReg(isRVVuseV0RegExplicitly(Opcode)
-                                           ? RISCV::V0
-                                           : RISCV::NoRegister,
-                                       /*isDef=*/false);
+    assert(OperandType != RISCVOp::OPERAND_VMASK);
     return MachineOperand::CreateImm(
         genImmOperandForOpcode(Opcode, IH, OperandType, StridedImm, State));
   }
@@ -4336,7 +4331,6 @@ public:
     case OPERAND_UIMM10_LSB00_NONZERO:
       return genImmNonZeroUINTWithNZeroLSBs<10, 2>(IH, StridedImm);
     case OPERAND_SIMM12:
-      return genImmSINT<12>(IH, StridedImm);
     case OPERAND_SIMM12_LO:
       return genImmSINT<12>(IH, StridedImm);
     case OPERAND_SIMM12_LSB00000:
@@ -5263,7 +5257,10 @@ public:
                                          unsigned OpIdx) const override {
     assert(OpIdx < InstrDesc.getNumOperands());
     auto Operands = InstrDesc.operands();
-    if (Operands[OpIdx].OperandType != MCOI::OperandType::OPERAND_REGISTER)
+    auto OperandType = Operands[OpIdx].OperandType;
+    if (OperandType == RISCVOp::OPERAND_VMASK)
+      return true;
+    if (OperandType != MCOI::OperandType::OPERAND_REGISTER)
       return false;
     auto Opcode = InstrDesc.getOpcode();
     if (isRVV(Opcode))
