@@ -1,0 +1,53 @@
+# COM: Check that RVE splats initialize both groups of 16 vector registers.
+
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +e,+v
+  num-instrs: 1
+  init-regs-in-elf: on
+  rvv-init-mode: splats
+  dump-mf: on
+
+include:
+  - ../../Inputs/sections.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+# CHECK: $v0 = VMV_V_X $x0,
+# CHECK-NEXT: $v1 = VMV_V_X $x1,
+# CHECK-NEXT: $v2 = VMV_V_X $x2,
+# CHECK-NEXT: $v3 = VMV_V_X $x3,
+# CHECK-NEXT: $v4 = VMV_V_X $x4,
+# CHECK-NEXT: $v5 = VMV_V_X $x5,
+# CHECK-NEXT: $v6 = VMV_V_X $x6,
+# CHECK-NEXT: $v7 = VMV_V_X $x7,
+# CHECK-NEXT: $v8 = VMV_V_X $x8,
+# CHECK-NEXT: $v9 = VMV_V_X $x9,
+# CHECK-NEXT: $v10 = VMV_V_X $x10,
+# CHECK-NEXT: $v11 = VMV_V_X $x11,
+# CHECK-NEXT: $v12 = VMV_V_X $x12,
+# CHECK-NEXT: $v13 = VMV_V_X $x13,
+# CHECK-NEXT: $v14 = VMV_V_X $x14,
+# CHECK-NEXT: $v15 = VMV_V_X $x15,
+
+# COM: The next 16 XRegs to take values from are chosen randomly
+
+# CHECK-NEXT: $v16 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v17 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v18 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v19 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v20 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v21 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v22 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v23 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v24 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v25 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v26 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v27 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v28 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v29 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v30 = VMV_V_X $x{{[0-9]|1[0-5]}},
+# CHECK-NEXT: $v31 = VMV_V_X $x{{[0-9]|1[0-5]}},

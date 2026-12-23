@@ -180,21 +180,20 @@ public:
   //  size_t - 8 bytes for RV64, 4 bytes for RV32
   //  void __snippy_random(size_t Start, size_t Size,
   //                       size_t Seed,  size_t Offset);
-  //  (additionally it uses a4, a5, a6 regs as temporary)
+  //  (additionally it uses a4, a5, t0 regs as temporary)
   // Start  - section start
   // Size   - size of the section
   // Seed   - memory seed
   // Offset - should be zero
   void allocateMemoryInitializationRegs(InstructionGenerationContext &IGC,
                                         bool FollowCallingConvention) {
-
     std::array<unsigned, 7> Regs{/*Start*/ RISCV::X10,
                                  /*Size*/ RISCV::X11,
                                  /*Seed*/ RISCV::X12,
                                  /*Offset*/ RISCV::X13,
                                  /*TmpA*/ RISCV::X14,
                                  /*TmpB*/ RISCV::X15,
-                                 /*TmpC*/ RISCV::X16};
+                                 /*TmpC*/ RISCV::X5};
     auto &RP = IGC.getRegPool();
     auto &ProgCtx = IGC.ProgCtx;
     auto &State = ProgCtx.getLLVMState();

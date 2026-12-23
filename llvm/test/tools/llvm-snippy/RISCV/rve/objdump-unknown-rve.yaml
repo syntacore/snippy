@@ -1,0 +1,33 @@
+# COM: Check that RV64E disassembly marks an RV64I instruction using x16
+# COM: as <unknown>.
+
+# RUN: llvm-snippy %s -o %t.elf
+
+# RUN: llvm-objdump -d -M numeric %t.elf \
+# RUN: | FileCheck %s --check-prefix=RV64I
+
+# RUN: llvm-objdump -d --mattr=+e %t.elf \
+# RUN: | FileCheck %s --check-prefix=RV64E
+
+options:
+  mtriple: riscv64
+  march: rv64i
+  num-instrs: 1
+  redefine-sp: SP
+  redefine-ra: RA
+
+include:
+  - ../Inputs/sections.yaml
+
+histogram:
+  - [LUI, 1.0]
+
+register-reservation:
+  # x16 is the only possible destination
+  - "X[0-9]": [SW]
+  - "X1[0-57-9]": [SW]
+  - "X2[0-9]": [SW]
+  - "X3[01]": [SW]
+
+# RV64I: lui x16,
+# RV64E: <unknown>{{$}}

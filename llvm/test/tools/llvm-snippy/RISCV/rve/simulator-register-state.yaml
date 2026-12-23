@@ -1,0 +1,41 @@
+# REQUIRES: riscv-snippy-model-any
+
+# COM: Check that RV32E and RV64E warn on X16-X31 in a full GPR list and dump
+# COM: only X0-X15.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 -dump-registers-yaml=%t.rv32.yaml \
+# RUN:   -initial-regs-yaml=%S/../../initialization/Inputs/initial_state_zero.yaml \
+# RUN: |& FileCheck %s --check-prefix=WARN-STATE
+# RUN: FileCheck %s --input-file=%t.rv32.yaml --check-prefix=DUMP
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -dump-registers-yaml=%t.rv64.yaml \
+# RUN:   -initial-regs-yaml=%S/../../initialization/Inputs/initial_state_zero.yaml \
+# RUN:   -valuegram-operands-regs=%S/../../initialization/Inputs/initial_state_zero.yaml \
+# RUN: |& FileCheck %s --check-prefixes=WARN-VALUEGRAM,WARN-STATE
+# RUN: FileCheck %s --input-file=%t.rv64.yaml --check-prefix=DUMP
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -initial-regs-yaml=%t.rv64.yaml \
+# RUN:   -valuegram-operands-regs=%t.rv64.yaml \
+# RUN: |& FileCheck %s --check-prefix=CANONICAL
+
+options:
+  mattr: +e
+  num-instrs: 10
+  init-regs-in-elf: on
+
+include:
+  - ../Inputs/sections.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+# WARN-VALUEGRAM: warning: (register-state) valuegram-operands-regs: ignoring X16-X31 in RVE register YAML; specify only X0-X15
+# WARN-STATE: warning: (register-state) register state yaml: ignoring X16-X31 in RVE register YAML; specify only X0-X15
+
+# DUMP: registers:
+# DUMP-NEXT: - [ X0, 0x0000000000000000 ]
+# DUMP-NOT:  - [ X{{1[6-9]|2[0-9]|3[01]}},
+# DUMP:      - [ X15, 0x{{[[:xdigit:]]{16} }}]
+# DUMP-NOT:  - [ X{{1[6-9]|2[0-9]|3[01]}},
+
+# CANONICAL-NOT: warning: (register-state) {{.*}}ignoring X16-X31

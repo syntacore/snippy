@@ -1,0 +1,24 @@
+# COM: Check that reserving a fixed ABI register prevents external memory init.
+
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +e,+m
+  num-instrs: 10
+  init-memory: runtime
+  init-regs-in-elf: on
+  external-mem-init-routine: on
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+register-reservation:
+  - X10: [RW]
+
+# CHECK: error: Cannot allocate memory initialization registers:
+# CHECK-SAME: --external-mem-init-routine uses fixed ABI registers;
+# CHECK-SAME: register X10 is reserved for support reads and writes.

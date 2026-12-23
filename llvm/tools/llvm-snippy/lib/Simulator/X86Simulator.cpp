@@ -17,7 +17,7 @@ namespace snippy {
 
 void X86RegisterState::loadFromYamlFile(StringRef Filename,
                                         WarningsT &WarningsArr,
-                                        const SnippyTarget *Tgt) {
+                                        const SnippyTarget &Tgt) {
   snippy::fatal("sorry not implemented");
 }
 

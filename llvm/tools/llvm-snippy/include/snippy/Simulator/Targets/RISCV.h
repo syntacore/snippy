@@ -13,6 +13,7 @@
 
 #include "RISCVSubtarget.h"
 
+#include "snippy/Simulator/RISCVRegTypes.h"
 #include "snippy/Support/DynLibLoader.h"
 
 namespace llvm {
@@ -89,6 +90,10 @@ static inline unsigned regToIndex(Register Reg) {
 
 using RISCVSimulatorSysRegs::RISCVSimulatorSysReg;
 
+inline unsigned getRISCVNumGPRs(const RISCVSubtarget &ST) {
+  return ST.hasStdExtE() ? RISCVNumGPRsE : RISCVMaxGPRs;
+}
+
 struct RISCVRegisterState : public IRegisterState {
   const RISCVSubtarget *ST;
   unsigned VLEN;
@@ -104,7 +109,8 @@ struct RISCVRegisterState : public IRegisterState {
 
   RISCVRegisterState(const RISCVSubtarget &ST,
                      unsigned VLEN = 16 * RISCV_CHAR_BIT)
-      : ST(&ST), VLEN(VLEN), VLENB(VLEN / RISCV_CHAR_BIT), XRegs(NRegs) {
+      : ST(&ST), VLEN(VLEN), VLENB(VLEN / RISCV_CHAR_BIT),
+        XRegs(getRISCVNumGPRs(ST)) {
     if (ST.is64Bit())
       XRegSize = RegSizeInBytes::Reg8Bytes;
 
@@ -125,7 +131,7 @@ struct RISCVRegisterState : public IRegisterState {
   }
 
   void loadFromYamlFile(StringRef YamlFile, WarningsT &WarningsArr,
-                        const SnippyTarget *Tgt = nullptr) override;
+                        const SnippyTarget &Tgt) override;
 
   void saveAsYAMLFile(raw_ostream &OS) const override;
 

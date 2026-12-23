@@ -1,0 +1,38 @@
+# REQUIRES: riscv-snippy-model-spike
+
+# COM: Check that RVE reservations exclude the halfword and word aliases of
+# COM: X16-X31. Of the available models, only Spike supports Zhinx.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 > %t.rv32
+# RUN: FileCheck %s --input-file=%t.rv32
+# RUN: FileCheck %s --input-file=%t.rv32 --check-prefix=NO-HIGH
+
+# RUN: llvm-snippy %s -mtriple=riscv64 > %t.rv64
+# RUN: FileCheck %s --input-file=%t.rv64
+# RUN: FileCheck %s --input-file=%t.rv64 --check-prefix=NO-HIGH
+
+options:
+  mattr: +e,+zhinx
+  num-instrs: 120
+  init-regs-in-elf: on
+  dump-mf: on
+
+include:
+  - ../Inputs/sections.yaml
+
+histogram:
+  - [FEQ_H_INX, 1.0]
+  - [FADD_H_INX, 1.0]
+  - [FADD_S_INX, 1.0]
+  - [FMUL_S_INX, 1.0]
+  - [FCVT_S_H_INX, 1.0]
+  - [FCVT_H_S_INX, 1.0]
+
+# CHECK-DAG: FEQ_H_INX $x{{[0-9]+}}, $x{{[0-9]+}}
+# CHECK-DAG: $x{{[0-9]+}} = FADD_H_INX $x{{[0-9]+}}, $x{{[0-9]+}},
+# CHECK-DAG: $x{{[0-9]+}}_w = FADD_S_INX $x{{[0-9]+}}_w, $x{{[0-9]+}}_w,
+# CHECK-DAG: $x{{[0-9]+}}_w = FMUL_S_INX $x{{[0-9]+}}_w, $x{{[0-9]+}}_w,
+# CHECK-DAG: $x{{[0-9]+}}_w = FCVT_S_H_INX $x{{[0-9]+}},
+# CHECK-DAG: $x{{[0-9]+}} = FCVT_H_S_INX $x{{[0-9]+}}_w,
+
+# NO-HIGH-NOT: $x{{1[6-9]|2[0-9]|3[01]}}

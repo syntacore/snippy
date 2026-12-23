@@ -6138,6 +6138,8 @@ Snippy supports the following RISC-V Base Integer ISA strings:
 
 - **rv32i** - Base Integer Instruction Set (32-bit)
 - **rv64i** - Base Integer Instruction Set (64-bit)
+- **rv32e** - Base Integer Instruction Set with 16 registers (32-bit)
+- **rv64e** - Base Integer Instruction Set with 16 registers (64-bit)
 
 RISC-V Extensions
 ~~~~~~~~~~~~~~~~~

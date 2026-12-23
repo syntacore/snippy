@@ -1,0 +1,37 @@
+# COM: Check that RVE splats respect source and destination reservations.
+
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +e,+v
+  num-instrs: 1
+  init-regs-in-elf: on
+  rvv-init-mode: splats
+  dump-mf: on
+
+include:
+  - ../../Inputs/sections.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+register-reservation:
+  - X10: [R]
+  - X11: [W]
+  - V12: [RW]
+
+# CHECK-NOT: VMV_V_X $x10,
+# CHECK-NOT: $v12 = VMV_V_X
+
+# CHECK: $v10 = VMV_V_X $x{{[0-9]|1[1-5]}},
+# CHECK-NEXT: $v11 = VMV_V_X $x11,
+# CHECK-NEXT: $v13 = VMV_V_X $x13,
+
+# CHECK-NOT: VMV_V_X $x10,
+# CHECK-NOT: $v12 = VMV_V_X
+# CHECK: $v26 = VMV_V_X $x{{[0-9]|1[1-5]}},
+# CHECK-NEXT: $v27 = VMV_V_X $x{{[0-9]|1[1-5]}},
+
+# CHECK-NOT: VMV_V_X $x10,
+# CHECK-NOT: $v12 = VMV_V_X

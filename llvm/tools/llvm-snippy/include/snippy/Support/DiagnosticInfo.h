@@ -24,6 +24,8 @@ class DiagnosticPrinter;
 
 namespace snippy {
 
+using WarningsT = std::vector<std::string>;
+
 #define FOR_ALL_WARNINGS(WARN_CASE)                                            \
   WARN_CASE(NotAWarning, "not-a-warning")                                      \
   WARN_CASE(MemoryAccess, "memory-access")                                     \

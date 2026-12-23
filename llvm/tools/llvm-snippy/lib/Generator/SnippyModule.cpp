@@ -311,7 +311,7 @@ const IRegisterState &SnippyProgramContext::getInitialRegisterState(
   if (!InitialRegYamlFile.empty()) {
     WarningsT YamlWarnings;
     InitialMachineState->loadFromYamlFile(InitialRegYamlFile, YamlWarnings,
-                                          &State->getSnippyTarget());
+                                          State->getSnippyTarget());
     std::for_each(YamlWarnings.begin(), YamlWarnings.end(), [&](StringRef Msg) {
       warn(WarningName::RegState, State->getCtx(), "register state yaml", Msg);
     });

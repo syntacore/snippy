@@ -1,0 +1,21 @@
+# COM: Check that RVE rejects a reserved stack pointer or return address.
+
+# RUN: not llvm-snippy %s -redefine-sp=reg::X20 \
+# RUN: |& FileCheck %s --check-prefix=SP
+
+# RUN: not llvm-snippy %s -redefine-ra=reg::X20 \
+# RUN: |& FileCheck %s --check-prefix=RA
+
+options:
+  num-instrs: 100
+  mtriple: riscv64
+  mattr: +e
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+# SP: error: Register X20 specified in --redefine-sp is not suitable for stack pointer redefinition
+# RA: error: Cannot use --redefine-ra=reg::X20: register X20 is reserved for support reads and writes.

@@ -1,0 +1,36 @@
+# COM: This test checks the <unknown> marker used by Snippy's disassembly tests.
+# COM: yaml2obj makes an ELF object file from the description below.
+# COM: llvm-objdump -d tries to decode its code bytes as instructions.
+
+# RUN: %if riscv-registered-target %{ \
+# RUN:   yaml2obj %s -DMACHINE=EM_RISCV -o - \
+# RUN:   | llvm-objdump -d - \
+# RUN:   | FileCheck %s \
+# RUN: %}
+
+# RUN: %if aarch64-registered-target %{ \
+# RUN:   yaml2obj %s -DMACHINE=EM_AARCH64 -o - \
+# RUN:   | llvm-objdump -d - \
+# RUN:   | FileCheck %s \
+# RUN: %}
+
+# RUN: %if x86-registered-target %{ \
+# RUN:   yaml2obj %s -DMACHINE=EM_X86_64 -o - \
+# RUN:   | llvm-objdump -d - \
+# RUN:   | FileCheck %s \
+# RUN: %}
+
+--- !ELF
+FileHeader:
+  Class: ELFCLASS64
+  Data: ELFDATA2LSB
+  Type: ET_REL
+  Machine: [[MACHINE]]
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Flags: [SHF_EXECINSTR]
+    # One byte is always too short for a valid instruction
+    Content: 'ff'
+
+# CHECK: ff <unknown>{{$}}

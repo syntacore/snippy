@@ -1,0 +1,31 @@
+# REQUIRES: riscv-snippy-model-spike
+
+# COM: Check that Zcmp instructions in an RVE snippet disassemble correctly.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 -o %t.elf
+# RUN: llvm-objdump -d %t.elf | FileCheck %s
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -o %t.elf
+# RUN: llvm-objdump -d %t.elf | FileCheck %s
+
+options:
+  mattr: +e,+m,+zcmp
+  num-instrs: 1000
+  function-number: 5
+  redefine-sp: SP
+  redefine-ra: RA
+  enable-static-stack: off
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADD, 1.0]
+  - [LW, 1.0]
+  - [SW, 1.0]
+  - [JAL, 1.0]
+  - [CM_POPRET, 10.0]
+
+# CHECK-NOT: <unknown>
+# CHECK: cm.popret
+# CHECK-NOT: <unknown>

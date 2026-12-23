@@ -21,6 +21,7 @@
 #include "snippy/Config/Config.h"
 #include "snippy/Config/ImmediateHistogram.h"
 #include "snippy/Config/OpcodeHistogram.h"
+#include "snippy/Config/RegisterHistogram.h"
 #include "snippy/CreatePasses.h"
 #include "snippy/Support/DynLibLoader.h"
 #include "snippy/Support/Options.h"
@@ -2020,7 +2021,6 @@ public:
 
     auto GetSplatSource = [&](unsigned RegIdx) -> MCRegister {
       constexpr auto Access = AccessMaskBit::SupportR;
-      assert(RegIdx < Regs.XRegs.size());
       auto XReg = regIndexToMCReg(IGC, RegIdx, RegStorageType::XReg);
 
       if (!RP.isReserved(XReg, MBB, Access))
@@ -3517,7 +3517,7 @@ public:
     const auto &ST = static_cast<const RISCVSubtarget &>(SubTgt);
     switch (Storage) {
     case RegStorageType::XReg:
-      return 32u;
+      return getRISCVNumGPRs(ST);
     case RegStorageType::FReg:
       return (ST.hasStdExtF() || ST.hasStdExtD()) ? 32u : 0u;
     case RegStorageType::VReg:
@@ -3630,6 +3630,35 @@ public:
                             F24_F, F25_F, F26_F, F27_F});
 
     return PreservedRegs;
+  }
+
+  std::vector<MCRegister>
+  getSubtargetReservedRegs(const MCSubtargetInfo &SubTgt) const override {
+    using namespace llvm::RISCV;
+    if (SubTgt.hasFeature(FeatureStdExtE)) {
+      return {X16, X17, X18, X19, X20, X21, X22, X23,
+              X24, X25, X26, X27, X28, X29, X30, X31};
+    }
+    return {};
+  }
+
+  void normalizeRegisterValues(AllRegisters &Registers,
+                               const MCSubtargetInfo &SubTgt,
+                               WarningsT &Warnings) const override {
+    if (!SubTgt.hasFeature(RISCV::FeatureStdExtE))
+      return;
+
+    auto &Groups = Registers.ClassValues;
+    auto GPRGroup = find_if(Groups, [](const RegisterClassValues &Group) {
+      return Group.RegType == regTypeToString(RegType::X);
+    });
+    assert(GPRGroup != Groups.end());
+
+    if (GPRGroup->Values.size() > RISCVNumGPRsE) {
+      GPRGroup->Values.resize(RISCVNumGPRsE);
+      Warnings.emplace_back(
+          "ignoring X16-X31 in RVE register YAML; specify only X0-X15");
+    }
   }
 
   // X3 is a thread pointer and X4 is a global pointer. We must preserve them so

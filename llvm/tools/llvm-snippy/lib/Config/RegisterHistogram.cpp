@@ -16,6 +16,7 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/FormatVariadic.h"
 #include "llvm/Support/YAMLTraits.h"
 
@@ -504,8 +505,13 @@ void AllRegisters::saveAsYAML(raw_ostream &OS) {
   outputYAMLToStream(*this, OS);
 }
 
-RegistersWithHistograms loadRegistersFromYaml(StringRef Path) {
-  return loadYAMLFromFileOrFatal<RegistersWithHistograms>(Path);
+RegistersWithHistograms loadRegistersFromYaml(StringRef Path,
+                                              const SnippyTarget &Tgt,
+                                              const MCSubtargetInfo &ST,
+                                              WarningsT &Warnings) {
+  auto RH = loadYAMLFromFileOrFatal<RegistersWithHistograms>(Path);
+  Tgt.normalizeRegisterValues(RH.Registers, ST, Warnings);
+  return RH;
 }
 
 } // namespace snippy

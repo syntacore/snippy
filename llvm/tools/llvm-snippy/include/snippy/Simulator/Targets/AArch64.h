@@ -18,8 +18,7 @@ namespace llvm {
 namespace snippy {
 
 struct AArch64RegisterState : public IRegisterState {
-  void loadFromYamlFile(StringRef, WarningsT &,
-                        const SnippyTarget *Tgt = nullptr) override;
+  void loadFromYamlFile(StringRef, WarningsT &, const SnippyTarget &) override;
   void saveAsYAMLFile(raw_ostream &) const override;
 
   void randomize() override;

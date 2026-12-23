@@ -1139,6 +1139,10 @@ static void normalizeProgramLevelOptions(Config &Cfg, LLVMState &State,
     DEBUG_WITH_TYPE("snippy-regpool",
                     (dbgs() << "Reserved with option:\n", RP.print(dbgs())));
   }
+
+  for (auto Reg : Tgt.getSubtargetReservedRegs(State.getSubtargetInfo()))
+    RP.addReserved(Reg, AccessMaskBit::RW);
+
   if (Cfg.PassCfg.CodeLayout) {
     auto HasCalls = Cfg.Histogram.hasCallInstrs(Tgt);
     if (HasCalls) {
@@ -1254,8 +1258,14 @@ static void normalizeRegInitOptions(Config &Cfg, LLVMState &State,
 
   if (Opts.ValueGramRegsDataFile.isSpecified()) {
     Cfg.DefFlowConfig.Valuegram.emplace();
-    Cfg.DefFlowConfig.Valuegram->RegsHistograms =
-        loadRegistersFromYaml(Opts.ValueGramRegsDataFile.value());
+    WarningsT Warnings;
+    Cfg.DefFlowConfig.Valuegram->RegsHistograms = loadRegistersFromYaml(
+        Opts.ValueGramRegsDataFile.value(), State.getSnippyTarget(),
+        State.getSubtargetInfo(), Warnings);
+    for (const auto &Message : Warnings) {
+      snippy::warn(WarningName::RegState, State.getCtx(),
+                   "valuegram-operands-regs", Message);
+    }
     Cfg.DefFlowConfig.Valuegram->ValuegramOperandsRegsInitOutputs =
         ValuegramOperandsRegsInitOutputs;
   }

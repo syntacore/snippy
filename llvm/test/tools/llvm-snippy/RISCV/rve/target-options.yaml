@@ -1,0 +1,27 @@
+# COM: Check that both -mattr and -march select RV32E and RV64E.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 -mattr=+e -o %t.32attr.elf
+# RUN: llvm-readobj -h %t.32attr.elf | FileCheck %s --check-prefixes=RV32,RVE
+
+# RUN: llvm-snippy %s -mtriple=riscv32 -march=rv32e -o %t.32arch.elf
+# RUN: llvm-readobj -h %t.32arch.elf | FileCheck %s --check-prefixes=RV32,RVE
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -mattr=+e -o %t.64attr.elf
+# RUN: llvm-readobj -h %t.64attr.elf | FileCheck %s --check-prefixes=RV64,RVE
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -march=rv64e -o %t.64arch.elf
+# RUN: llvm-readobj -h %t.64arch.elf | FileCheck %s --check-prefixes=RV64,RVE
+
+options:
+  num-instrs: 1
+
+include:
+  - ../Inputs/sections.yaml
+
+histogram:
+  - [ADD, 1.0]
+
+# RV32: Format: elf32-littleriscv
+# RV64: Format: elf64-littleriscv
+
+# RVE: EF_RISCV_RVE (0x8)

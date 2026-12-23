@@ -1,0 +1,30 @@
+# REQUIRES: riscv-snippy-model-any
+
+# COM: Check that tracked loops snapshot only X0-X15 on RV32E and RV64E.
+# COM: The initial_state_zero.yaml has X0-X31, but only X0-X15 are applied.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 \
+# RUN:   -initial-regs-yaml=%S/../../initialization/Inputs/initial_state_zero.yaml
+
+# RUN: llvm-snippy %s -mtriple=riscv64 \
+# RUN:   -initial-regs-yaml=%S/../../initialization/Inputs/initial_state_zero.yaml
+
+options:
+  mattr: +e,+m
+  num-instrs: 120
+  init-regs-in-elf: on
+  backtrack: on
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+histogram:
+  - [BEQ, 1.0]
+  - [ADD, 10.0]
+  - [DIV, 10.0]
+
+branches:
+  loop-ratio: 1.0
+  number-of-loop-iterations:
+    min: 1
+    max: 2

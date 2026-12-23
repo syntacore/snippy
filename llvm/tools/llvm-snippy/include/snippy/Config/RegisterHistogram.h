@@ -10,6 +10,7 @@
 #define LLVM_TOOLS_LLVM_SNIPPY_CONFIG_REGISTERHISTOGRAM_H
 
 #include "snippy/Config/Valuegram.h"
+#include "snippy/Support/DiagnosticInfo.h"
 #include "snippy/Support/YAMLUtils.h"
 
 #include "llvm/ADT/APInt.h"
@@ -21,6 +22,9 @@
 #include <vector>
 
 namespace llvm {
+
+class MCSubtargetInfo;
+
 namespace snippy {
 
 class SnippyTarget;
@@ -68,7 +72,10 @@ struct RegistersWithHistograms {
   RegisterHistograms Histograms;
 };
 
-RegistersWithHistograms loadRegistersFromYaml(StringRef Path);
+RegistersWithHistograms loadRegistersFromYaml(StringRef Path,
+                                              const SnippyTarget &Tgt,
+                                              const MCSubtargetInfo &ST,
+                                              WarningsT &Warnings);
 
 void checkRegisterClasses(const AllRegisters &Values,
                           ArrayRef<StringRef> AllowedClasses,

@@ -1,0 +1,30 @@
+# COM: Check that the external memory initializer uses only legal RVE registers.
+# COM: Instructions using x16-x31 disassemble to <unknown>.
+
+# RUN: llvm-snippy %s -mtriple=riscv32 -o %t.elf
+# RUN: llvm-objdump -d %t.elf | FileCheck %s
+
+# RUN: llvm-snippy %s -mtriple=riscv64 -o %t.elf
+# RUN: llvm-objdump -d %t.elf | FileCheck %s
+
+options:
+  mattr: +e,+m
+  num-instrs: 100
+  init-memory: runtime
+  init-regs-in-elf: on
+  external-mem-init-routine: on
+
+include:
+  - ../Inputs/sections-with-stack.yaml
+
+histogram:
+  - [ADD, 1.0]
+  - [LW, 1.0]
+  - [SW, 1.0]
+
+register-reservation:
+  - X10: [SRW]
+
+# CHECK-NOT: <unknown>
+# CHECK: <__snippy_random>:
+# CHECK-NOT: <unknown>

@@ -13,6 +13,7 @@
 #include "Types.h"
 
 #include "snippy/Config/MemoryScheme.h"
+#include "snippy/Support/DiagnosticInfo.h"
 #include "snippy/Support/YAMLUtils.h"
 
 #include "llvm/ADT/ArrayRef.h"
@@ -30,13 +31,11 @@ namespace snippy {
 
 class SnippyTarget;
 
-using WarningsT = std::vector<std::string>;
-
 struct IRegisterState {
   virtual ~IRegisterState() {}
 
   virtual void loadFromYamlFile(StringRef, WarningsT &,
-                                const SnippyTarget *Tgt = nullptr) = 0;
+                                const SnippyTarget &) = 0;
   virtual void saveAsYAMLFile(raw_ostream &) const = 0;
 
   virtual bool operator==(const IRegisterState &) const = 0;

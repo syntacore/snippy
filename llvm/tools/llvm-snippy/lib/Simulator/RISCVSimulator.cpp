@@ -6,6 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include <algorithm>
 #include <string>
 
 #include <RISCVModel/RVM.hpp>
@@ -74,8 +75,8 @@ static bool hasPCInRH(const RegistersWithHistograms &RH) {
 
 void RISCVRegisterState::loadFromYamlFile(StringRef YamlFile,
                                           WarningsT &WarningsArr,
-                                          const SnippyTarget *Tgt) {
-  auto RH = loadRegistersFromYaml(YamlFile);
+                                          const SnippyTarget &Tgt) {
+  auto RH = loadRegistersFromYaml(YamlFile, Tgt, *ST, WarningsArr);
 
   constexpr auto DefaultPC = 0ul;
   PC = DefaultPC;
@@ -85,13 +86,13 @@ void RISCVRegisterState::loadFromYamlFile(StringRef YamlFile,
   std::array<StringRef, 4> AllowedRegClasses = {
       regTypeToString(RegType::X), regTypeToString(RegType::F),
       regTypeToString(RegType::V), AllRegisters::PCRegName};
-  checkRegisterClasses(RH.Registers, AllowedRegClasses, Tgt);
+  checkRegisterClasses(RH.Registers, AllowedRegClasses, &Tgt);
   checkRegisterClasses(RH.Histograms, AllowedRegClasses);
 
-  auto NumXRegs = XRegs.size();
+  const auto NumXRegs = XRegs.size();
   getRegisterGroup(RH, NumXRegs, regTypeToString(RegType::X),
                    XRegSize * RISCV_CHAR_BIT, XRegs);
-  if (XRegs.size() != NumXRegs) {
+  if (XRegs.empty()) {
     XRegs.resize(NumXRegs);
     uniformlyFillXRegs();
   }
@@ -268,6 +269,12 @@ class SnippyRISCVSimulator final
   RegSizeInBytes XRegSize = Reg4Bytes;
   RegSizeInBytes FRegSize = Reg4Bytes;
 
+  Error invalidGPRIndex(unsigned RegID) const {
+    return createStringError(
+        formatv("GPR index {} is outside the architectural range [0, {})",
+                RegID, getRISCVNumGPRs(*ST)));
+  }
+
   Error convertToError(RVMErrorCode Err) const {
     assert(Err != RVM_ERRC_SUCCESS);
     std::string Msg;
@@ -311,6 +318,8 @@ public:
   }
 
   Expected<RegisterType> readGPR(unsigned RegID) const override {
+    if (RegID >= getRISCVNumGPRs(*ST))
+      return invalidGPRIndex(RegID);
     RVMRegT Val = 0;
     auto Err = ModelState.readXReg(static_cast<RVMXReg>(RegID), Val);
     if (Err != RVM_ERRC_SUCCESS)
@@ -374,6 +383,8 @@ public:
   }
 
   Error setGPR(unsigned RegID, RegisterType NewValue) override {
+    if (RegID >= getRISCVNumGPRs(*ST))
+      return invalidGPRIndex(RegID);
     auto Err = ModelState.setXReg(static_cast<RVMXReg>(RegID), NewValue);
     if (Err != RVM_ERRC_SUCCESS)
       return convertToError(Err);
@@ -425,10 +436,12 @@ public:
     auto &Regs = static_cast<RISCVRegisterState &>(Output);
     Regs.PC = readPC();
 
+    assert(Regs.XRegs.size() == getRISCVNumGPRs(*ST));
     for (size_t XRegNo = 0; XRegNo < Regs.XRegs.size(); ++XRegNo) {
       auto Val = readGPR(XRegNo);
       Regs.XRegs[XRegNo] = SNIPPY_UNWRAP_EXPECTED(Val, "failed to readGPR");
     }
+
     for (size_t FRegNo = 0; FRegNo < Regs.FRegs.size(); ++FRegNo) {
       auto Val = readFPR(FRegNo);
       Regs.FRegs[FRegNo] = SNIPPY_UNWRAP_EXPECTED(Val, "failed to readFPR");
@@ -450,6 +463,7 @@ public:
     FRegSize = Regs.FRegSize;
     VLEN = Regs.VLEN;
 
+    assert(Regs.XRegs.size() == getRISCVNumGPRs(*ST));
     for (size_t XRegNo = 0; XRegNo < Regs.XRegs.size(); ++XRegNo) {
       auto Err = setGPR(XRegNo, Regs.XRegs[XRegNo]);
       SNIPPY_CHECK_ERROR(Err, "failed to setGPR");

@@ -23,6 +23,7 @@
 #include "snippy/Config/RegisterAccess.h"
 #include "snippy/PassManagerWrapper.h"
 #include "snippy/Simulator/Simulator.h"
+#include "snippy/Support/DiagnosticInfo.h"
 #include "snippy/Support/DynLibLoader.h"
 #include "snippy/Support/OpcodeGenerator.h"
 #include "snippy/Support/Utils.h"
@@ -70,6 +71,7 @@ class Config;
 class ProgramConfig;
 class PassConfig;
 class Interpreter;
+struct AllRegisters;
 enum class LoopType;
 
 struct OpcodesAvailability {
@@ -211,6 +213,16 @@ public:
   // NOTE: this list do not include stack pointer.
   virtual std::vector<MCRegister>
   getCalleeSavedRegs(const MCSubtargetInfo &SubTgt) const = 0;
+
+  // Registers that the subtarget does not allow to use
+  virtual std::vector<MCRegister>
+  getSubtargetReservedRegs(const MCSubtargetInfo &SubTgt) const {
+    return {};
+  }
+
+  virtual void normalizeRegisterValues(AllRegisters &Registers,
+                                       const MCSubtargetInfo &SubTgt,
+                                       WarningsT &Warnings) const {}
 
   // Checks if the given register belongs to a supported register class.
   virtual bool isRegClassSupported(MCRegister Reg) const = 0;
