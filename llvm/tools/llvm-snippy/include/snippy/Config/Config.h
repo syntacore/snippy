@@ -149,13 +149,13 @@ public:
 class DefaultPolicyConfig {
 public:
   const CommonPolicyConfig *Common;
-  OpcodeHistogram DataFlowHistogram;
   struct ValuegramOpt {
     RegistersWithHistograms RegsHistograms;
     bool ValuegramOperandsRegsInitOutputs;
   };
   std::optional<ValuegramOpt> Valuegram;
   std::optional<OperandsReinitializationConfig> OperandsReinitialization;
+  std::optional<OpcodeGroupsTy> BaseRegisterGroups;
   WeightedOpcToSettingsMaps OpcodeToORSettingsMap;
 
   void setupOROpcodeMap(const OpcodeCache &OpCC,
@@ -169,7 +169,8 @@ public:
   DefaultPolicyConfig(const CommonPolicyConfig &Common) : Common(&Common) {}
 
   OpcGenHolder createOpcodeGenerator(const OpcodeFilterType &OpcMask,
-                                     SnippyProgramContext &ProgCtx) const;
+                                     SnippyProgramContext &ProgCtx,
+                                     const OpcodeHistogram &Histogram) const;
 
   bool isApplyValuegramEachInstr() const {
     return Valuegram.has_value() || OperandsReinitialization.has_value();
@@ -316,6 +317,10 @@ public:
 
   // Top-level histogram.
   OpcodeHistogram Histogram;
+  // Data flow histogram.
+  OpcodeHistogram DFHistogram;
+  // Data flow with only top opcodes histogram.
+  OpcodeHistogram TopOpcHistogram;
 
   // Policies.
   std::unique_ptr<CommonPolicyConfig> CommonPolicyCfg;

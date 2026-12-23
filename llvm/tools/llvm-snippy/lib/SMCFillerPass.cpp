@@ -79,8 +79,7 @@ bool SMCFiller::runOnModule(Module &M) {
   planning::FunctionRequest FunReq(MF, GC);
   size_t BlockSize = 0;
   auto Limit = planning::RequestLimit::Size{0};
-  auto Policy =
-      planning::createGenPolicy(ProgCtx, GC.getConfig().DefFlowConfig);
+  auto Policy = planning::createGenPolicy(GC);
 
   FunReq.addToBlock(&(MF.front()), planning::InstructionGroupRequest(
                                        Limit, std::move(Policy)));
@@ -97,7 +96,7 @@ bool SMCFiller::runOnModule(Module &M) {
     assert(BlockSize <= GC.getProgramContext().getLLVMState().getCodeBlockSize(
                             TBB->begin(), TBB->getFirstTerminator()));
     Limit = planning::RequestLimit::Size{BlockSize};
-    Policy = planning::createGenPolicy(ProgCtx, GC.getConfig().DefFlowConfig);
+    Policy = planning::createGenPolicy(GC);
     FunReq.addToBlock(
         &MBB, planning::InstructionGroupRequest(Limit, std::move(Policy)));
   }

@@ -1,0 +1,66 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-sew64.yaml
+
+# Illegal when SEW = 64: VNSRA_WI, VNSRL_WI, VNCLIP_WX, VFNCVT_F_X_W.
+# These opcodes are not legal for any config, all paths in patterns that contain
+# these opcodes should be discarded and only paths that do not contain them
+# should be generated.
+histogram-patterns:
+  - MixedConsecutive: "VNSRA_WI | VADD_VX * VNSRL_WI | VADD_VV"
+  - MixedRandom: "(VLE32_V | VFNCVT_F_X_W)^2 | (VADD_VI | VSUB_VV * VSUB_VX | VNCLIP_WX * VLSEG2E32_V^2)"
+  - MixedLdSt: "(VLE16_V * VNCLIP_WX | VLE16FF_V^2) | VLSE32_V"
+  - VectorWithLdSt: "(LD | VNSRL_WI | SD)^3"
+# COM: Check that this is error
+#  - IllegalPattern: "(VLE16_V * VNCLIP_WX | VNSRA_WI^2) | VFNCVT_F_X_W"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: MixedRandom, 1.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [pattern: VectorWithLdSt, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK-NOT: VNSRA_WI
+# CHECK-NOT: VNSRL_WI
+# CHECK-NOT: VNCLIP_WX
+# CHECK-NOT: VFNCVT_F_X_W
+
+# COM: check MixedConsecutive pattern
+# COM: First legal variant:
+# CHECK: VADD_VV
+# COM: Occurs only in pattern with illegal opcode
+# CHECK-NOT: VADD_VX
+
+# COM: check MixedRandom pattern
+# COM: First legal variant:
+# CHECK: VLE32_V{{.*[[:space:]].*}}VLE32_V
+# COM: Second legal variant:
+# CHECK: VADD_VI
+# COM: Third legal variant:
+# CHECK: VSUB_VV{{.*[[:space:]].*}}VSUB_VX
+# COM: Occurs only in pattern with illegal opcode
+# CHECK-NOT: VLSEG2E32_V
+
+# COM: check MixedLdSt pattern
+# COM: First legal variant:
+# CHECK: VLE16FF_V{{.*[[:space:]].*}}VLE16FF_V
+# COM: Second legal variant:
+# CHECK: VLSE32_V
+# COM: Occurs only in pattern with illegal opcode
+# CHECK-NOT: VLE16_V
+
+# COM: check VectorWithLdSt pattern
+# COM: First legal variant:
+# CHECK: LD{{.*[[:space:]].*}}LD{{.*[[:space:]].*}}LD
+# COM: Second legal variant:
+# CHECK: SD{{.*[[:space:]].*}}SD{{.*[[:space:]].*}}SD

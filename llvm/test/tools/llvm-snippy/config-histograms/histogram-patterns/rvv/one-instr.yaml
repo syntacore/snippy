@@ -1,0 +1,23 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+# COM: This test checks that such a histogram is valid for a one instruction.
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - Mixed: "VADD_VX | VL2RE8_V | VS2R_V"
+
+histogram:
+   - [pattern: Mixed, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK: {{VWADD_VV|VADD_VX|VL2RE8_V|VS2R_V}}

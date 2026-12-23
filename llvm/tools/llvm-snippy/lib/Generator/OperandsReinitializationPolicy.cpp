@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "snippy/Generator/GenerationUtils.h"
+#include "snippy/Generator/GeneratorContext.h"
 #include "snippy/Generator/OperandsReinitialiazationPolicy.h"
 #include "snippy/Generator/SimulatorContext.h"
 #include "snippy/Target/Target.h"
@@ -92,18 +93,21 @@ static void selectInitializableOperandsRegisters(
 }
 
 ValuegramGenPolicy::ValuegramGenPolicy(
-    SnippyProgramContext &ProgCtx, const DefaultPolicyConfig &Cfg,
+    GeneratorContext &GenCtx,
     std::unique_ptr<IOperandsReinitializationValueSource> ValueSource,
     OpcodeFilterType Filter)
-    : Cfg(&Cfg), OperandsValueSource(std::move(ValueSource)) {
-  assert(Cfg.isApplyValuegramEachInstr() &&
+    : Cfg(&GenCtx.getConfig().DefFlowConfig),
+      OperandsValueSource(std::move(ValueSource)) {
+  assert(Cfg->isApplyValuegramEachInstr() &&
          "This policy can only be used when the "
          "-valuegram-operands-regs file provided");
   assert(OperandsValueSource);
 
+  auto &ProgCtx = GenCtx.getProgramContext();
   if (!Filter)
     Filter = getDefaultFilter(ProgCtx.getLLVMState().getSnippyTarget());
-  OpcGen = Cfg.createOpcodeGenerator(Filter, ProgCtx);
+  OpcGen = Cfg->createOpcodeGenerator(Filter, ProgCtx,
+                                      GenCtx.getConfig().TopOpcHistogram);
 }
 
 std::vector<InstructionRequest>

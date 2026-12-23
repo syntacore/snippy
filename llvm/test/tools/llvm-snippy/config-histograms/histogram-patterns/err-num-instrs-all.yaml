@@ -1,0 +1,21 @@
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  num-instrs: all
+  dump-mf: on
+
+sections:
+  - name:   1
+    VMA:    0x210000
+    SIZE:   0x10000
+    LMA:    0x210000
+    ACCESS: rx
+
+histogram-patterns:
+  - XorPair: "XOR ^ 2"
+
+histogram:
+  - [pattern: XorPair, 1.0]
+
+# CHECK: error: when -num-instrs=all is specified, histogram patterns are not supported

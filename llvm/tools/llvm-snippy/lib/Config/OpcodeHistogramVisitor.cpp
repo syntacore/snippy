@@ -73,7 +73,7 @@ void OpcodeProbVisitor::visit(const ChoiceNode &Or) {
     }
     return;
   }
-  auto LevelWeight = Or.getTotalChildsWeight();
+  auto LevelWeight = Or.getTotalChildrenWeight();
   for (auto &&CurrNode : Or) {
     assert(CurrNode);
     assert(CurrNode->getParent() == &Or);

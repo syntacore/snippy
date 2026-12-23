@@ -1358,10 +1358,76 @@ static snippy::opt<bool> ExcludeRVVConfigsWithoutAvailableOpcodes(
              "generation."),
     cl::cat(SnippyRISCVOptions), cl::init(false));
 
-// Exclude configs without available opcodes (if needed) and return true, if
-// there are configs with available opcodes, otherwise return false.
-bool RVVPrimaryConfigGenerator::fillConfigsDistributions(
-    ArrayRef<double> Weights, const OpcodeHistogram::TopOpcodesType &Hist,
+// Returns true if the pattern has at least one path fully available in
+// the given context (all opcode nodes on that path pass the filter),
+// and false otherwise. Unlike filterPatternNode, it does not build a new
+// tree, so it is cheaper when only a yes/no answer is needed.
+static bool hasPatternAvailablePath(const BaseNode &Node,
+                                    const OpcodeFilterType &Filter) {
+  // Opcode node: the path is available iff the opcode passes the filter.
+  if (auto *Opc = dyn_cast<OpcodeNode>(&Node))
+    return Filter(Opc->getNum());
+
+  // A plain number (not an opcode) is always available.
+  if (isa<NumberNode>(&Node))
+    return true;
+
+  // Pattern wrapper: look inside the wrapped pattern.
+  if (auto *Hist = dyn_cast<HistogramNode>(&Node))
+    return hasPatternAvailablePath(Hist->getArg(), Filter);
+
+  // Repetition: the path goes through the repeated subtree, so the
+  // subtree itself must be available.
+  if (auto *Repeat = dyn_cast<RepeatNode>(&Node))
+    return hasPatternAvailablePath(*Repeat->getArg(), Filter);
+
+  // OR: at least one child must provide an available path.
+  if (auto *Choice = dyn_cast<ChoiceNode>(&Node)) {
+    for (auto &Child : *Choice)
+      if (hasPatternAvailablePath(*Child, Filter))
+        return true;
+    return false;
+  }
+
+  // ' * ': sequence, all elements are required, so every child must
+  // have an available path.
+  if (auto *Cartesian = dyn_cast<CartesianNode>(&Node)) {
+    for (auto &Child : *Cartesian)
+      if (!hasPatternAvailablePath(*Child, Filter))
+        return false;
+    return true;
+  }
+
+  llvm_unreachable("unhandled histogram node type");
+}
+
+static OpcodesAvailability
+hasConfigAvailableOpcodes(const RVVPrimaryConfig &Cfg,
+                          const OpcodeHistogram &Hist, const RISCVSubtarget &ST,
+                          unsigned VLEN) {
+  auto OpcFilter = createOpcodeFilter(Cfg, VLEN, ST);
+  // First, check top level opcodes
+  bool HasTopOpcodes = any_of(Hist.topOpcodes(), [&](const auto &Entry) {
+    return OpcFilter(Entry.first) && !isZero(Entry.second);
+  });
+  // Second, check patterns
+  bool HasPatterns = any_of(Hist.patterns(), [&](const auto &PatternWeight) {
+    const auto &[Pattern, Weight] = PatternWeight;
+    if (isZero(Weight))
+      return false;
+    assert(Pattern);
+    auto *HistNode = dyn_cast<HistogramNode>(Pattern);
+    assert(HistNode);
+    return hasPatternAvailablePath(*HistNode, OpcFilter);
+  });
+  return {HasTopOpcodes, HasPatterns};
+}
+
+// Exclude configs without available opcodes (if needed) and return
+// OpcodesAvailability (TopOpcodes is true, if there are configs with available
+// top opcodes, otherwise false, same for Patterns field).
+OpcodesAvailability RVVPrimaryConfigGenerator::fillConfigsDistributions(
+    ArrayRef<double> Weights, const OpcodeHistogram &Hist,
     const RISCVSubtarget &ST, unsigned VLEN,
     detail::RVVConfigSquasher &CfgSquasher) {
   const bool ExcludeConfigsWithoutAvailableOpcodes =
@@ -1369,7 +1435,7 @@ bool RVVPrimaryConfigGenerator::fillConfigsDistributions(
 
   Dist = std::discrete_distribution<unsigned>(Weights.begin(), Weights.end());
   auto Probs = Dist.probabilities();
-  HasRVVConfigAvailableOpcodes = BitVector(Probs.size());
+  HasRVVConfigAvailableOpcodes.resize(Probs.size());
 
   // The probabilities array can be large. Avoid copying when it's not used.
   auto AnyExcluded = false;
@@ -1381,29 +1447,31 @@ bool RVVPrimaryConfigGenerator::fillConfigsDistributions(
     if (isZero(Prob))
       continue;
     auto PrimaryCfg = idxToConfig(Idx);
-    auto OpcFilter = createOpcodeFilter(PrimaryCfg, VLEN, ST);
-    if (any_of(Hist, [&](const auto &Entry) {
-          return OpcFilter(Entry.first) && !isZero(Entry.second);
-        })) {
-      HasRVVConfigAvailableOpcodes.set(Idx);
+    if ((HasRVVConfigAvailableOpcodes[Idx] =
+             hasConfigAvailableOpcodes(PrimaryCfg, Hist, ST, VLEN)))
       continue;
-    }
     Prob = 0.0;
     if (!ExcludeConfigsWithoutAvailableOpcodes)
       continue;
     AnyExcluded = true;
     CfgSquasher[{PrimaryCfg.SEW, PrimaryCfg.LMUL}].insert(PrimaryCfg.VL);
   }
-
-  if (HasRVVConfigAvailableOpcodes.none())
-    return false;
+  bool HasTopOpcodes =
+      any_of(HasRVVConfigAvailableOpcodes, [](const auto &AvailableForConfig) {
+        return AvailableForConfig.TopOpcodes;
+      });
+  bool HasPatterns =
+      any_of(HasRVVConfigAvailableOpcodes, [](const auto &AvailableForConfig) {
+        return AvailableForConfig.Patterns;
+      });
 
   if (ExcludeConfigsWithoutAvailableOpcodes && AnyExcluded)
     Dist = std::discrete_distribution<unsigned>(Probs.begin(), Probs.end());
-
+  if (!HasTopOpcodes && !HasPatterns)
+    return {false, false};
   RVVConfigsWithAvailableOpcodes =
       RVVConfigsDistributionParam(Probs.begin(), Probs.end());
-  return true;
+  return {HasTopOpcodes, HasPatterns};
 }
 
 RVVPrimaryConfigGenerator::RVVPrimaryConfigGenerator(unsigned ELEN,
@@ -1420,7 +1488,7 @@ WithAvailability<RVVPrimaryConfigGenerator> RVVPrimaryConfigGenerator::create(
     const ProbableItems<VLGeneratorHolder> &VLGenerators,
     unsigned MinVMBitWidth, bool IsForVSETIVLI,
     const ProbableItems<PrimaryDistBuilderHolder> &PrimaryDistBuilders,
-    const OpcodeHistogram::TopOpcodesType &Hist, const RISCVSubtarget &ST,
+    const OpcodeHistogram &Hist, const RISCVSubtarget &ST,
     detail::RVVConfigSquasher &ConfigSquasher) {
   assert(VLEN != 0 && ELEN != 0);
   assert(SewLmulDist.hasNonZeroProbs());
@@ -1474,22 +1542,21 @@ WithAvailability<RVVPrimaryConfigGenerator> RVVPrimaryConfigGenerator::create(
   return std::make_pair(std::move(PrimaryCfgGen), HasAvailableOpcodes);
 }
 
-unsigned RVVPrimaryConfigGenerator::generateIdx(
+WithAvailability<RVVPrimaryConfig> RVVPrimaryConfigGenerator::generate(
     const RVVConfigsDistributionParam &Param) const {
-  return Dist(RandEngine::engine(), Param);
+  auto Idx = Dist(RandEngine::engine(), Param);
+  return {idxToConfig(Idx), HasRVVConfigAvailableOpcodes[Idx]};
 }
 
 WithAvailability<RVVPrimaryConfig> RVVPrimaryConfigGenerator::generate() const {
-  auto Idx = generateIdx(Dist.param());
-  return {idxToConfig(Idx), HasRVVConfigAvailableOpcodes[Idx]};
+  return generate(Dist.param());
 }
 
 WithAvailability<RVVPrimaryConfig>
 RVVPrimaryConfigGenerator::generateRVVModeWithAvailableOpcodes() const {
   if (!RVVConfigsWithAvailableOpcodes)
     return generate();
-  auto Idx = generateIdx(*RVVConfigsWithAvailableOpcodes);
-  return {idxToConfig(Idx), /*Availability=*/true};
+  return generate(*RVVConfigsWithAvailableOpcodes);
 }
 
 ProbableItems<RVVPrimaryConfig>
@@ -2119,14 +2186,14 @@ RVVConfigurationInfo RVVConfigurationInfo::buildConfiguration(
 
   unsigned MinVMBitWidth = getMinRequestedBitWidth(CS.VUInfo.VM);
 
-  const auto &Hist = Cfg.DefFlowConfig.DataFlowHistogram.topOpcodes();
+  const auto &Hist = Cfg.DFHistogram;
   detail::RVVConfigSquasher CfgSquasher;
   auto CreateConfigGenerator = [&](bool ForVSETIVLI)
       -> WithAvailability<std::optional<RVVPrimaryConfigGenerator>> {
     if (ForVSETIVLI && !SwitchInfo.hasVSETIVLI())
-      return {std::nullopt, false};
+      return {std::nullopt, {}};
     if (!ForVSETIVLI && IsOnlyVSETIVLI)
-      return {std::nullopt, false};
+      return {std::nullopt, {}};
 
     return RVVPrimaryConfigGenerator::create(
         ELEN, VLEN, SewLmulDist, VLVM.VLGens, MinVMBitWidth, ForVSETIVLI,

@@ -72,10 +72,21 @@ class PassConfig;
 class Interpreter;
 enum class LoopType;
 
+struct OpcodesAvailability {
+  // There is at least one available top level opcode
+  bool TopOpcodes = false;
+  // There is at least one pattern with at least one available path
+  bool Patterns = false;
+
+  explicit operator bool() const { return TopOpcodes || Patterns; }
+};
+
 struct ModeChangingContext {
   virtual ~ModeChangingContext() = default;
   virtual void print(raw_ostream &OS) const = 0;
-  virtual bool hasAvailableOpcodes() const { return true; }
+  virtual OpcodesAvailability getOpcodesAvailability() const {
+    return {/*TopOpcodes*/ true, /*Patterns*/ true};
+  }
 };
 
 struct TargetGenContextInterface {

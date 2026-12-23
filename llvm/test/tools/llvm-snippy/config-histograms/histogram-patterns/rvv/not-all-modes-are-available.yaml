@@ -1,0 +1,32 @@
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1
+  rvv-exclude-configs-without-available-opcodes: true
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  # Illegal when SEW=8, LMUL>=1(EMUL=32/8*LMUL>=4, EMUL*NFIELDS>=12 > 8)
+  # Illegal when SEW=16, LMUL>=2(EMUL=32/16*LMUL>=4, EMUL*NFIELDS>=12 > 8)
+  - MixedConsecutive: "VLE8_V * VADD_VX * VLSEG3E32_V * VS2R_V"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [VFADD_VF, 1.0]
+
+# CHECK: Test Generation resulted in the following warnings
+# CHECK: No opcodes are available to be generated in the following RVV modes. These modes will be deleted from generation:
+# CHECK: [SEW:
+# CHECK-SAME: e8, LMUL: m1, VL: 0-16]
+# CHECK: [SEW: e8, LMUL: m2, VL: 0-32]
+# CHECK: [SEW: e8, LMUL: m4, VL: 0-64]
+# CHECK: [SEW: e8, LMUL: m8, VL: 0-128]
+# CHECK: [SEW: e16, LMUL: m2, VL: 0-16]
+# CHECK: [SEW: e16, LMUL: m4, VL: 0-32]
+# CHECK: [SEW: e16, LMUL: m8, VL: 0-64]
+# CHECK-NOT: SEW

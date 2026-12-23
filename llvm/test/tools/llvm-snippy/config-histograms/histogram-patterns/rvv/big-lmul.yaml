@@ -1,0 +1,62 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  march: rv64ifdv
+  num-instrs: 10000
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+
+include:
+  - Inputs/rvv-sections.yaml
+
+riscv-vector-unit:
+  mode-change-bias:
+    P: deduced
+  mode-distribution:
+    VM:
+      - [any_legal, 1.0]
+    VL:
+      - [any_legal, 1.0]
+    VXRM:
+      rnu: 1.0
+    VTYPE:
+      SEW:
+        sew_32: 1.0
+        sew_64: 1.0
+      LMUL:
+        m8: 1.0
+        m1: 1.0
+      VMA:
+        mu: 1.0
+        ma: 1.0
+      VTA:
+        tu: 1.0
+        ta: 1.0
+
+histogram-patterns:
+  - Simple: "VLE8_V * VADD_VV"
+# Illegal when LMUL = 8 or SEW = 64
+  - Widening: "VLE16_V * VWADD_VV * VS2R_V"
+  - WideningFpRed: "(VFWREDOSUM_VS | VADD_VX | VS2R_V) ^ [1 : 3]"
+
+histogram:
+    - [pattern: Simple, 1.0]
+    - [pattern: Widening, 1.0]
+    - [pattern: WideningFpRed, 1.0]
+    - [VSETVL, 1.0]
+
+# COM: check Simple pattern
+# CHECK: VLE8_V
+# CHECK-NEXT: VADD_VV
+
+# COM: check Widening pattern
+# CHECK: VLE16_V
+# CHECK-NEXT: VWADD_VV
+# CHECK-NEXT: VS2R_V
+
+# COM: check WideningFpRed pattern
+# CHECK: VFWREDOSUM_VS{{.*[[:space:]].*}}VFWREDOSUM_VS{{.*[[:space:]].*}}VFWREDOSUM_VS
+# CHECK: VADD_VX{{.*[[:space:]].*}}VADD_VX{{.*[[:space:]].*}}VADD_VX
+# CHECK: VS2R_V{{.*[[:space:]].*}}VS2R_V{{.*[[:space:]].*}}VS2R_V

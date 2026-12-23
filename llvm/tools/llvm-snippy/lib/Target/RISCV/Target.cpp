@@ -1224,7 +1224,7 @@ static void excludeForIndexedSegLoad(unsigned OpIndex,
   AddConstraint(DestIdx);
 }
 
-static void excludeForDest(unsigned OpIndex, InstructionGenerationContext &IGC,
+static void excludeForDest(InstructionGenerationContext &IGC,
                            const MCInstrDesc &InstrDesc, VRegGetterT VRegGetter,
                            SmallVectorImpl<Register> &Result) {
   auto &ProgCtx = IGC.ProgCtx;
@@ -1244,8 +1244,9 @@ static void excludeForDest(unsigned OpIndex, InstructionGenerationContext &IGC,
     return;
   }
 
+  constexpr auto DestIdx = 0u;
   auto AddDestSrcConstraint = [&](unsigned VSrcIdx) {
-    auto DestCount = TgtCtx.getOperandRegsCount(InstrDesc, OpIndex, MBB);
+    auto DestCount = TgtCtx.getOperandRegsCount(InstrDesc, DestIdx, MBB);
     auto VsCount = TgtCtx.getOperandRegsCount(InstrDesc, VSrcIdx, MBB);
     // If BaseVsReg == nullopt or VsCount < DestCount, vs not preselect.
     if (auto BaseVsReg = VRegGetter(VSrcIdx);
@@ -5204,7 +5205,7 @@ public:
       if (!isVectorRegClass(InstrDesc.operands()[DestIdx].RegClass))
         return;
       if (OpIndex == DestIdx)
-        return excludeForDest(OpIndex, IGC, InstrDesc, GetVReg, Result);
+        return excludeForDest(IGC, InstrDesc, GetVReg, Result);
     }
 
     //   2. OpIdx == SrcIdx: We need to exclude the registers for the source

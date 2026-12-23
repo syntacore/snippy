@@ -1,0 +1,26 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - RepeatZeroMin: "(VLE8_V | VADD_VX)^[0:3]"
+
+histogram:
+   - [pattern: RepeatZeroMin, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK-DAG: VLE8_V{{.*[[:space:]].*}}VLE8_V
+# CHECK-DAG: VADD_VX{{.*[[:space:]].*}}VLE8_V
+# CHECK-DAG: VLE8_V{{.*[[:space:]].*}}VADD_VX
+# CHECK-DAG: VADD_VX{{.*[[:space:]].*}}VADD_VX

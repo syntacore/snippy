@@ -282,10 +282,6 @@ private:
       return createStringError(
           std::make_error_code(std::errc::invalid_argument),
           "control-flow instructions are not supported");
-    if (SnippyTgt.isVectorInstr(*Desc))
-      return createStringError(
-          std::make_error_code(std::errc::invalid_argument),
-          "vector instructions are not supported");
     return true;
   }
 

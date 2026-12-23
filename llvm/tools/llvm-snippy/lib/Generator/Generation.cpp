@@ -1332,7 +1332,6 @@ generateRealInstruction(const MCInstrDesc &InstrDesc,
 
   assert(!InstrDesc.isBranch() &&
          "All branch instructions expected to be generated separately");
-
   if (SnippyTgt.requiresCustomGeneration(InstrDesc)) {
     SnippyTgt.generateCustomInst(InstrDesc, InstrGenCtx,
                                  std::move(Preselected));

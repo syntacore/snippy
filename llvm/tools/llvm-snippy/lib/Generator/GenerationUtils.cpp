@@ -652,7 +652,7 @@ getBaseRegisterGroupsForActivePolicy(const InstructionGenerationContext &IGC) {
   }
   if (IGC.hasCfg<DefaultPolicyConfig>()) {
     const auto &DFCfg = IGC.getCfg<DefaultPolicyConfig>();
-    auto &BaseRegGroupsOpt = DFCfg.DataFlowHistogram.BaseRegisterGroups;
+    auto &BaseRegGroupsOpt = DFCfg.BaseRegisterGroups;
     return BaseRegGroupsOpt ? &*BaseRegGroupsOpt : nullptr;
   }
   return nullptr;

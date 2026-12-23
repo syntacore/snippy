@@ -1,0 +1,23 @@
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-sew64.yaml
+
+# Illegal when SEW = 64: VNSRA_WI, VNSRL_WI, VNCLIP_WX, VFNCVT_F_X_W.
+histogram-patterns:
+  - PatternWithOneLegalPath: "(VLE16_V * VNCLIP_WX | VADD_VI^2) | VFNCVT_F_X_W"
+
+histogram:
+   - [pattern: PatternWithOneLegalPath, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK: VADD_VI
+# CHECK-NEXT: VADD_VI

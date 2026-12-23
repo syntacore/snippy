@@ -45,8 +45,7 @@ public:
           "Usually this may happen when in some context snippy can not find "
           "any instruction that could be created in current context.\n"
           "Try to increase instruction number by one or add more instructions "
-          "to "
-          "histogram.");
+          "to histogram.");
     auto Probs =
         llvm::make_second_range(OpcodeHist.get().opcodeProbabilities());
     if (llvm::all_of(Probs, [](double W) { return W == 0.0; }))

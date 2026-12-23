@@ -1,0 +1,28 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+# COM: This test checks that if all patterns have very small weight, then only
+#      top opcodes are generated.
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VWADD_VV * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+  - MixedLdSt: "VLE8_V * VWSUB_VV * VSSE32_V * VLSSEG2E32_V"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [VADD_VV, 1000000.0]
+
+# CHECK-NOT: VLE8_V
+# CHECK: VADD_VV
+# CHECK-NOT: VLE8_V

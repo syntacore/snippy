@@ -93,16 +93,27 @@ InstructionGenerationContext::getOrCreateFloatOverwriteValueSampler(
   return *SamplerRefOrErr;
 }
 
-DefaultGenPolicy::DefaultGenPolicy(SnippyProgramContext &ProgCtx,
-                                   const DefaultPolicyConfig &Cfg,
+DefaultGenPolicy::DefaultGenPolicy(GeneratorContext &GenCtx,
                                    OpcodeFilterType Filter)
-    : Cfg(&Cfg) {
+    : Cfg(GenCtx.getConfig().DefFlowConfig) {
+  auto &ProgCtx = GenCtx.getProgramContext();
   assert(!Cfg.isApplyValuegramEachInstr() &&
          "In this case you must use ValuegramGenPolicy");
 
   if (!Filter)
     Filter = getDefaultFilter(ProgCtx.getLLVMState().getSnippyTarget());
-  OpcGen = Cfg.createOpcodeGenerator(Filter, ProgCtx);
+  OpcGen = Cfg.createOpcodeGenerator(Filter, ProgCtx,
+                                     GenCtx.getConfig().TopOpcHistogram);
+}
+
+PatternGenPolicy::PatternGenPolicy(GeneratorContext &GenCtx,
+                                   OpcodeHistogram HistogramIn,
+                                   OpcodeFilterType Filter)
+    : Cfg(GenCtx.getConfig().DefFlowConfig), Histogram(std::move(HistogramIn)) {
+  auto &ProgCtx = GenCtx.getProgramContext();
+  if (!Filter)
+    Filter = getDefaultFilter(ProgCtx.getLLVMState().getSnippyTarget());
+  OpcGen = Cfg.createOpcodeGenerator(Filter, ProgCtx, Histogram);
 }
 
 BurstGenPolicy::BurstGenPolicy(SnippyProgramContext &ProgCtx,
@@ -142,8 +153,6 @@ BurstGenPolicy::BurstGenPolicy(SnippyProgramContext &ProgCtx,
 }
 
 std::optional<InstructionRequest> DefaultGenPolicy::next() {
-  if (Idx < Instructions.size())
-    return Instructions[Idx++];
   SmallVector<unsigned> OpcSeq;
   assert(OpcGen);
   OpcGen->generate(OpcSeq);
@@ -153,7 +162,14 @@ std::optional<InstructionRequest> DefaultGenPolicy::next() {
 
 void DefaultGenPolicy::initialize(InstructionGenerationContext &InstrGenCtx,
                                   const RequestLimit &Limit) {
-  InstrGenCtx.switchConfig(*Cfg);
+  InstrGenCtx.switchConfig(Cfg);
+  if (Limit.isEmpty())
+    return;
+}
+
+void PatternGenPolicy::initialize(InstructionGenerationContext &InstrGenCtx,
+                                  const RequestLimit &Limit) {
+  InstrGenCtx.switchConfig(Cfg);
 
   if (Limit.isEmpty())
     return;
@@ -161,18 +177,22 @@ void DefaultGenPolicy::initialize(InstructionGenerationContext &InstrGenCtx,
   auto &State = InstrGenCtx.ProgCtx.getLLVMState();
   const auto &Tgt = State.getSnippyTarget();
 
-  assert(Cfg);
-  if (!Cfg->DataFlowHistogram.hasPatterns())
-    return;
-
   SmallVector<std::vector<InstructionRequest>> RequestSeqs;
   auto InstrLimit = Limit.getLimit();
+  // FIXME: This code is legal only if Limit.isNumLimit(). But it works even
+  // when Limit.isSizeLimit(). In this case, Size instructions are generated,
+  // but during the insertion of these instructions, they stop when the size
+  // limit is reached. And so it turns out that about 75% of the instructions,
+  // they are simply discarded, it needs to be fixed.
+  // assert(Limit.isNumLimit());
+
   Instructions.reserve(InstrLimit);
   unsigned InstrNum = 0;
   assert(OpcGen);
   while (InstrNum < InstrLimit) {
     SmallVector<unsigned> GenSeq;
     OpcGen->generate(GenSeq);
+    assert(GenSeq.size() > 0);
     InstrNum += GenSeq.size();
     std::vector<InstructionRequest> RequestVector;
     RequestVector.reserve(GenSeq.size());
@@ -199,10 +219,6 @@ void DefaultGenPolicy::initialize(InstructionGenerationContext &InstrGenCtx,
   }
 
   for (auto &&OpcSeqReq : RequestSeqs) {
-    if (OpcSeqReq.size() == 1) {
-      Instructions.push_back(OpcSeqReq.front());
-      continue;
-    }
     auto RP = InstrGenCtx.pushRegPool();
     auto RegsToInit = selectOperandsForConsecutiveInstrs(
         InstrGenCtx, Tgt, *RP, OpcSeqReq, MemAccessKind::Pattern);
@@ -389,19 +405,19 @@ void ModeChangingInstPolicy::initialize(
   Tgt.generateModeChange(*MCC, InstrGenCtx, MetadataMark);
 }
 
-GenPolicy createGenPolicy(SnippyProgramContext &ProgCtx,
-                          const DefaultPolicyConfig &Cfg,
-                          OpcodeFilterType Filter) {
+GenPolicy createGenPolicy(GeneratorContext &GenCtx, OpcodeFilterType Filter) {
+  const auto &ProgCtx = GenCtx.getProgramContext();
+  const auto &DefFlowCfg = GenCtx.getConfig().DefFlowConfig;
   if (!Filter)
     Filter = getDefaultFilter(ProgCtx.getLLVMState().getSnippyTarget());
-  if (Cfg.isApplyValuegramEachInstr()) {
-    assert(Cfg.Valuegram.has_value() ||
-           Cfg.OperandsReinitialization.has_value());
-    auto ValuegramValueSource = getValuegramPolicyValueSource(Cfg);
-    return planning::ValuegramGenPolicy(
-        ProgCtx, Cfg, std::move(ValuegramValueSource), Filter);
+  if (DefFlowCfg.isApplyValuegramEachInstr()) {
+    assert(DefFlowCfg.Valuegram.has_value() ||
+           DefFlowCfg.OperandsReinitialization.has_value());
+    auto ValuegramValueSource = getValuegramPolicyValueSource(DefFlowCfg);
+    return planning::ValuegramGenPolicy(GenCtx, std::move(ValuegramValueSource),
+                                        Filter);
   }
-  return planning::DefaultGenPolicy(ProgCtx, Cfg, Filter);
+  return planning::DefaultGenPolicy(GenCtx, Filter);
 }
 
 } // namespace planning

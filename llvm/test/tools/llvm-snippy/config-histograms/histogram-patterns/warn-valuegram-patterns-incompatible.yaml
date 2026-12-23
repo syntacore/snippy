@@ -1,0 +1,25 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s \
+# RUN:   --valuegram-operands-regs=%S/../../initialization/Inputs/initial_state_rv64g.yaml \
+# RUN: |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: "+f"
+  num-instrs: 10
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+
+include:
+  - Inputs/sections.yaml
+
+histogram-patterns:
+  - hist: "XOR | SUB"
+
+histogram:
+    - [pattern: hist, 1.0]
+
+# CHECK: warning: (inconsistent-options) Operands reinitialization does not
+# CHECK-SAME: apply to opcodes from patterns: This feature will apply only to
+# CHECK-SAME: standalone opcodes from the histogram.

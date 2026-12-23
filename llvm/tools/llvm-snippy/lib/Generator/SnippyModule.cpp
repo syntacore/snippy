@@ -364,18 +364,18 @@ void SnippyProgramContext::createTargetContext(const Config &Cfg,
 SnippyProgramContext::~SnippyProgramContext() = default;
 
 OpcGenHolder DefaultPolicyConfig::createOpcodeGenerator(
-    const OpcodeFilterType &OpcMask, SnippyProgramContext &ProgCtx) const {
-  if (DataFlowHistogram.empty())
+    const OpcodeFilterType &OpcMask, SnippyProgramContext &ProgCtx,
+    const OpcodeHistogram &Histogram) const {
+  if (Histogram.empty())
     snippy::fatal(
         "OpcodeGenerator initialization failure: empty histogram specified.");
 
   std::map<unsigned, double> DFHTopOpcodes;
-  llvm::copy_if(DataFlowHistogram.topOpcodes(),
+  llvm::copy_if(Histogram.topOpcodes(),
                 std::inserter(DFHTopOpcodes, DFHTopOpcodes.end()),
                 [&](auto &&Entry) { return OpcMask(Entry.first); });
   OpcodeHistogram DFHCopy(DFHTopOpcodes);
-  DFHCopy.copyPatterns(DataFlowHistogram);
-  assert(!DFHCopy.empty());
+  DFHCopy.copyPatterns(Histogram);
   auto &PluginManager = *Common->ProgramCfg.PluginManagerImpl;
   if (PluginManager.pluginHasBeenLoaded())
     return PluginManager.createPlugin(DFHCopy);

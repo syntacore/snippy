@@ -32,6 +32,23 @@ bool compareTwoPtrSequences(const StorageType &Lhs, const StorageType &Rhs) {
 
 } // namespace
 
+BaseNode::ResultSequenceType BaseNode::evaluate() const {
+  // This is the empirical number of attempts required to evaluate a non-zero
+  // sequence from a pattern. This amount is more than enough, because we can
+  // get an empty sequence only in one case - when the pattern is Opc^[0:N] and
+  // 0 is selected. But this happens very rarely and most likely everything will
+  // evaluate on the second attempt.
+  constexpr auto MaxAttempts = 1000;
+  size_t Attempts = 0;
+  do {
+    auto ResultSeq = evaluateImpl();
+    if (!ResultSeq.empty())
+      return ResultSeq;
+  } while (++Attempts < MaxAttempts);
+  llvm_unreachable(
+      "It is not possible to generate a non-zero sequence from the pattern");
+}
+
 bool NumberNode::compareLess(const BaseNode &Rhs) const {
   if (auto *TruePtrNode = dyn_cast<NumberNode>(&Rhs))
     return getNum() < TruePtrNode->getNum();
@@ -165,22 +182,27 @@ void ChoiceNode::accept(HistogramVisitor &HistVis) const {
   HistVis.visit(*this);
 }
 
-ChoiceNode::ResultSequenceType ChoiceNode::evaluateRandChildNode() const {
+BaseNode *ChoiceNode::selectRandChildNode() const {
   assert(NodeDistOpt.has_value());
   auto RandID = NodeDistOpt.value()(RandEngine::engine());
   assert(ChildIters.size() == ChildNodes.size());
   assert(RandID < ChildIters.size());
   assert(ChildIters[RandID]->get());
-  return ChildIters[RandID]->get()->evaluate();
+  return ChildIters[RandID]->get();
 }
 
-ChoiceNode::ResultSequenceType ChoiceNode::evaluate() const {
+BaseNode *ChoiceNode::select() const {
   if (!NodeDistOpt.has_value()) {
     auto NodeWeights = getChildWeights();
     NodeDistOpt = std::discrete_distribution<size_t>(NodeWeights.begin(),
                                                      NodeWeights.end());
   }
-  return evaluateRandChildNode();
+  return selectRandChildNode();
+}
+
+ChoiceNode::ResultSequenceType ChoiceNode::evaluateImpl() const {
+  auto *Child = select();
+  return Child->evaluateImpl();
 }
 
 CartesianNode::CartesianNode(NodeHandle Arg) {
@@ -202,11 +224,11 @@ double CartesianNode::getWeight() const {
                          std::multiplies<double>{});
 }
 
-CartesianNode::ResultSequenceType CartesianNode::evaluate() const {
+CartesianNode::ResultSequenceType CartesianNode::evaluateImpl() const {
   ResultSequenceType ResultSeq;
   for (auto &&NodePtr : ChildNodes) {
     assert(NodePtr);
-    auto EvalRes = NodePtr->evaluate();
+    auto EvalRes = NodePtr->evaluateImpl();
     llvm::append_range(ResultSeq, EvalRes);
   }
   return ResultSeq;
@@ -239,12 +261,12 @@ void CartesianNode::accept(HistogramVisitor &HistVis) const {
   HistVis.visit(*this);
 }
 
-RepeatNode::ResultSequenceType RepeatNode::evaluate() const {
+RepeatNode::ResultSequenceType RepeatNode::evaluateImpl() const {
   assert(ArgNode);
   ResultSequenceType ResultSeq;
   Degree = generateDegree();
   for (auto Id = 0u; Id < Degree; ++Id) {
-    auto SeqToPow = ArgNode->evaluate();
+    auto SeqToPow = ArgNode->evaluateImpl();
     assert(!SeqToPow.empty());
     llvm::append_range(ResultSeq, SeqToPow);
   }

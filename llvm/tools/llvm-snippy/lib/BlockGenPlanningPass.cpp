@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <type_traits>
 
 #define DEBUG_TYPE "snippy-block-gen-plan"
 #define PASS_DESC "Snippy basic block generation planning"
@@ -67,8 +68,8 @@ public:
   const std::vector<const MachineBasicBlock *> &unfilledBlocks() const {
     return UnfilledBlocks;
   };
-  SmallVector<size_t> getNumLegalCtxGroupsPerMBBs() const {
-    return FunReq.getNumLegalCtxGroupsPerMBBs(UnfilledBlocks);
+  SmallVector<size_t> getNumLegalTopOpcodesCtxGroupsPerMBBs() const {
+    return FunReq.getNumLegalTopOpcodesCtxGroupsPerMBBs(UnfilledBlocks);
   }
   void fillEmptyBlocks();
   void dump() const;
@@ -119,6 +120,7 @@ private:
   size_t calculateMFSizeLimit(const MachineFunction &MF) const;
 
   auto findSuitableBBAndContextGroup(const UniqueOpcodesTy &BurstGroup);
+  auto findSuitableBBAndContextGroup(const BaseNode &Pattern);
 
   size_t fillReqWithBurstGroups(size_t NumInstrsLeft, size_t NumInstrTotal);
 
@@ -129,6 +131,7 @@ private:
 
   template <typename RequestLimitType>
   void fillReqWithPlainInsts(size_t PlainLimit, size_t Alignment);
+  void fillReqWithPatterns(size_t PatternsInstCount);
 
   void fillReqForTopLoopBySize(const MachineLoop &ML);
 
@@ -460,12 +463,20 @@ auto BlockGenPlanningImpl::findSuitableBBAndContextGroup(
         return *ResultOpt;
     }
   }
+  const auto &InstrInfo =
+      GenCtx->getProgramContext().getLLVMState().getInstrInfo();
+  std::string BurstGroupStr;
+  raw_string_ostream OS(BurstGroupStr);
+  llvm::interleaveComma(BurstGroup, OS, [&InstrInfo, &OS](unsigned Opcode) {
+    OS << InstrInfo.getName(Opcode);
+  });
   if (MaxSuitableOpcodes == 0u)
-    snippy::fatal(
-        "Can't find suitable RVV configuration for burst group. Please make "
-        "sure that at least one opcode from each burst group has compatible "
-        "RVV configuration. You can increase the configuration space in "
-        "riscv-vector-unit or remove incompatible burst groups.");
+    snippy::fatal(formatv(
+        "Can't find suitable RVV configuration for burst group [{0}]. Please "
+        "make sure that at least one opcode from this burst group has"
+        " compatible RVV configuration. You can increase the configuration "
+        "space in riscv-vector-unit or remove this burst group.",
+        BurstGroupStr));
 
   assert(ResultOpt.has_value());
   return *ResultOpt;
@@ -678,6 +689,140 @@ static size_t getMinInstrSize(const MachineBasicBlock &MBB,
   return *InstrsSizes.begin();
 }
 
+// Returns nullptr if the pattern is not applicable in the given context
+// (there is no legal combination of opcodes without dropping required
+// nodes). Otherwise, returns a new subtree where invalid opcodes are
+// removed only where it is allowed (in ChoiceNode).
+static BaseNode::NodeHandle filterPatternNode(const BaseNode &Node,
+                                              const OpcodeFilterType &Filter) {
+  // Opcode node: if it is invalid in this context, kill the whole branch.
+  if (auto *Opc = dyn_cast<OpcodeNode>(&Node)) {
+    if (!Filter(Opc->getNum()))
+      return nullptr;
+    return Opc->clone();
+  }
+
+  // A plain number (not an opcode) — do not filter it.
+  // OpcodeNode inherits NumberNode, but it has already been handled above,
+  // so only real numbers reach this point. The check is done in a separate
+  // if, but it must come AFTER the OpcodeNode check (as here).
+  if (isa<NumberNode>(&Node))
+    return Node.clone();
+
+  if (auto *Hist = dyn_cast<HistogramNode>(&Node)) {
+    if (auto NewArg = filterPatternNode(Hist->getArg(), Filter))
+      return BaseNode::create<HistogramNode>(Hist->getName(), std::move(NewArg),
+                                             Hist->getWeight());
+    return nullptr;
+  }
+
+  // Repetition: the subtree must be valid (all repetitions).
+  if (auto *Repeat = dyn_cast<RepeatNode>(&Node)) {
+    if (auto NewArg = filterPatternNode(*Repeat->getArg(), Filter))
+      return BaseNode::create<RepeatNode>(std::move(NewArg), Repeat->range());
+    return nullptr; // no repetition can be dropped
+  }
+
+  // OR: each child can be dropped independently.
+  if (auto *Choice = dyn_cast<ChoiceNode>(&Node)) {
+    SmallVector<BaseNode::NodeHandle> ValidChildren;
+    for (auto &Child : *Choice) {
+      if (auto NewChild = filterPatternNode(*Child, Filter))
+        ValidChildren.push_back(std::move(NewChild));
+    }
+    if (ValidChildren.empty())
+      return nullptr; // no alternative left
+    return BaseNode::create<ChoiceNode>(std::move(ValidChildren));
+  }
+
+  // ' * ': sequence, all elements are required.
+  if (auto *Cartesian = dyn_cast<CartesianNode>(&Node)) {
+    SmallVector<BaseNode::NodeHandle> NewChildren;
+    for (auto &Child : *Cartesian) {
+      auto NewChild = filterPatternNode(*Child, Filter);
+      if (!NewChild)
+        return nullptr; // cannot be dropped: the pattern is not applicable
+      NewChildren.push_back(std::move(NewChild));
+    }
+    return BaseNode::create<CartesianNode>(std::move(NewChildren));
+  }
+
+  llvm_unreachable("unhandled histogram node type");
+}
+
+auto BlockGenPlanningImpl::findSuitableBBAndContextGroup(
+    const BaseNode &Pattern) {
+  // This is necessary in order to find different places to insert each time.
+  const auto &Blocks = unfilledBlocks();
+  auto BBIndices = getRandomIndices(Blocks.size());
+
+  for (auto BBIdx : BBIndices) {
+    const auto *MBB = Blocks[BBIdx];
+    auto &BBReq = FunBlocks.call(&FunctionRequest::get, MBB);
+    auto Indices = getRandomIndices(BBReq.size());
+    for (auto Idx : Indices) {
+      const auto &SingleGroup = BBReq[Idx];
+      auto Filter = SingleGroup.getOpcodeFilter();
+      if (auto Filtered = filterPatternNode(Pattern, Filter))
+        return std::make_tuple(MBB, BBReq.begin() + Idx, std::move(Filtered));
+    }
+  }
+
+  std::string PatternName;
+  if (auto *HistNode = dyn_cast<HistogramNode>(&Pattern))
+    PatternName = HistNode->getName();
+  assert(!PatternName.empty());
+  snippy::fatal(formatv(
+      "Can't find suitable RVV configuration for histogram pattern {0}. Please "
+      "make sure that at least one opcode sequence from this histogram"
+      " pattern has compatible RVV configuration. You can increase the "
+      "configuration space in riscv-vector-unit or remove this histogram "
+      "pattern.",
+      PatternName));
+}
+
+void BlockGenPlanningImpl::fillReqWithPatterns(size_t PatternsInstCount) {
+  if (PatternsInstCount == 0)
+    return;
+  auto NumInstrPatternLeft = PatternsInstCount;
+
+  OpcodeHistogram PatternsHist;
+  PatternsHist.copyPatterns(GenCtx->getConfig().Histogram);
+
+  while (NumInstrPatternLeft > 0) {
+    auto *PatternNode = PatternsHist.select();
+    auto *HistNode = dyn_cast<HistogramNode>(PatternNode);
+    assert(HistNode);
+    auto [MBB, SGIt, FilteredPattern] =
+        findSuitableBBAndContextGroup(*HistNode);
+
+    // We need create new histogram with only this pattern
+    auto ResultSeq = FilteredPattern->evaluate();
+    auto ResultSeqSize = ResultSeq.size();
+    auto PatternSize = std::min(ResultSeqSize, NumInstrPatternLeft);
+    assert(PatternSize > 0);
+    OpcodeHistogram PatternHist;
+    if (PatternSize == 1) {
+      PatternHist.insert(BaseNode::create<OpcodeNode>(*ResultSeq.begin()));
+    } else {
+      SmallVector<BaseNode::NodeHandle> FlatNodes;
+      FlatNodes.reserve(PatternSize);
+      transform(ResultSeq, std::back_inserter(FlatNodes),
+                [](auto Opc) { return BaseNode::create<OpcodeNode>(Opc); });
+      PatternHist.insert(BaseNode::create<CartesianNode>(std::move(FlatNodes)));
+    }
+    PatternHist.reinitOpcodesState();
+    auto PatternPolicy = planning::PatternGenPolicy(
+        *GenCtx, std::move(PatternHist), SGIt->getOpcodeFilter());
+    FunBlocks.callWithUpdate(&FunctionRequest::addToBlockIn, MBB, SGIt,
+                             planning::InstructionGroupRequest(
+                                 planning::RequestLimit::NumInstrs{PatternSize},
+                                 std::move(PatternPolicy)));
+    NumInstrPatternLeft -= PatternSize;
+  }
+  assert(NumInstrPatternLeft == 0);
+}
+
 template <typename RequestLimitType>
 void BlockGenPlanningImpl::fillReqWithPlainInsts(size_t PlainLimit,
                                                  size_t Alignment) {
@@ -686,16 +831,47 @@ void BlockGenPlanningImpl::fillReqWithPlainInsts(size_t PlainLimit,
     return;
   }
 
-  if (all_of(FunBlocks.getNumLegalCtxGroupsPerMBBs(),
-             [](auto Size) { return Size == 0; }))
-    return;
-
   const auto &Cfg = GenCtx->getConfig();
-  auto &ProgCtx = GenCtx->getProgramContext();
+  if constexpr (std::is_same_v<RequestLimitType, RequestLimit::NumInstrs>) {
+    auto HasTopOpcodes = any_of(unfilledBlocks(), [&](const auto *MBB) {
+      return any_of(FunBlocks.call(&FunctionRequest::get, MBB),
+                    [](const auto &SG) {
+                      return SG.getOpcodesAvailability().TopOpcodes;
+                    });
+    });
+    auto HasPatterns =
+        any_of(unfilledBlocks(),
+               [&](const auto *MBB) {
+                 return any_of(FunBlocks.call(&FunctionRequest::get, MBB),
+                               [](const auto &SG) {
+                                 return SG.getOpcodesAvailability().Patterns;
+                               });
+               }) &&
+        Cfg.DFHistogram.hasPatterns();
+
+    if (!HasTopOpcodes && !HasPatterns)
+      return;
+
+    if (HasPatterns) {
+      if (!HasTopOpcodes) {
+        fillReqWithPatterns(PlainLimit);
+        return;
+      }
+      auto NumInstrPattern = Cfg.DFHistogram.getPatternsInstrNum(PlainLimit);
+      fillReqWithPatterns(NumInstrPattern);
+      PlainLimit -= NumInstrPattern;
+      // An empty histogram (PlainLimit == 0) is allowed only if we have already
+      // generated patterns. Otherwise we should get an error: empty histogram
+      // specified.
+      if (PlainLimit == 0 ||
+          (Cfg.DFHistogram.topOpcodes().empty() && NumInstrPattern != 0))
+        return;
+    }
+  }
 
   // The more instruction groups are in a block, the more plain instructions
   // we want to be in that block.
-  const auto &IGsPerMBB = FunBlocks.getNumLegalCtxGroupsPerMBBs();
+  const auto &IGsPerMBB = FunBlocks.getNumLegalTopOpcodesCtxGroupsPerMBBs();
   assert(IGsPerMBB.size());
   SmallVector<size_t> PlainPerMBB;
   PlainPerMBB.reserve(IGsPerMBB.size());
@@ -704,16 +880,17 @@ void BlockGenPlanningImpl::fillReqWithPlainInsts(size_t PlainLimit,
                                        /*Uniformity=*/0.0, Alignment);
   const auto Blocks = unfilledBlocks();
   assert(Blocks.size() == PlainPerMBB.size());
+
   for (auto &&[MBB, Plain] : zip_equal(Blocks, PlainPerMBB)) {
     // Add empty context only for default group
     FunBlocks.callWithUpdate(&FunctionRequest::addToBlock<SingleContextGroup>,
                              MBB, planning::SingleContextGroup());
     FunBlocks.callWithUpdate(
         &FunctionRequest::addToBlock<InstructionGroupRequest>, MBB,
-        planning::InstructionGroupRequest(
-            RequestLimitType{Plain},
-            planning::createGenPolicy(ProgCtx, Cfg.DefFlowConfig)));
+        planning::InstructionGroupRequest(RequestLimitType{Plain},
+                                          planning::createGenPolicy(*GenCtx)));
   }
+
   for (const auto &MBB : Blocks)
     splitDefaultGroup(FunBlocks.call(&FunctionRequest::get, MBB), Alignment);
   // Randomize generation plan: We can shuffle instructions only within the same
@@ -757,10 +934,9 @@ void FunctionRequestWrapper::dump() const {
 void BlockGenPlanningImpl::splitDefaultGroup(planning::BasicBlockRequest &BBReq,
                                              size_t Alignment) {
   // We don't need to split default group into parts if there is only one.
-  if (BBReq.numIGs() <= 1)
+  if (BBReq.numLegalTopOpcodesIGs() <= 1)
     return;
-  const auto &Cfg = GenCtx->getConfig();
-  auto &ProgCtx = GenCtx->getProgramContext();
+
   // We expect that policies are going in this order:
   // 1. zero or more other policies
   // 2. exactly one DefaultPolicy or ValuegramPolicy
@@ -772,19 +948,15 @@ void BlockGenPlanningImpl::splitDefaultGroup(planning::BasicBlockRequest &BBReq,
   // We need to split the default group into several parts and insert each one
   // of them between two non-default groups
   SmallVector<size_t> PlainGroupsSizes;
-  RandEngine::splitNIntoMParts(
-      PlainGroupsSizes, /* N */ NumericalLimit,
-      /* M (without default one)*/ BBReq.numLegalIGs() - 1,
-      /*Baseline=*/size_t{0},
-      /*Uniformity=*/0.0, Alignment);
+  RandEngine::splitNIntoMParts(PlainGroupsSizes, /* N */ NumericalLimit,
+                               BBReq.numLegalTopOpcodesIGs() - 1,
+                               /*Baseline=*/size_t{0},
+                               /*Uniformity=*/0.0, Alignment);
 
-  assert(PlainGroupsSizes.size() == BBReq.numLegalIGs() - 1);
   planning::BasicBlockRequest NewBBReq(BBReq.getMBB());
-
   auto AddPlainGroup =
       [&](size_t GroupSize, auto &Filter) {
-        auto GenPolicy =
-            planning::createGenPolicy(ProgCtx, Cfg.DefFlowConfig, Filter);
+        auto GenPolicy = planning::createGenPolicy(*GenCtx, Filter);
         if (DefaultGroupLimit.isNumLimit()) {
           auto Lim = planning::RequestLimit::NumInstrs{GroupSize};
           NewBBReq.add(planning::InstructionGroupRequest(std::move(Lim),
@@ -802,7 +974,7 @@ void BlockGenPlanningImpl::splitDefaultGroup(planning::BasicBlockRequest &BBReq,
   // parts and inserting them between other groups.
   auto GroupsWithoutDefault = drop_end(BBReq);
   for (auto &&Group : GroupsWithoutDefault) {
-    if (!Group.hasAvailableOpcodes()) {
+    if (!Group.getOpcodesAvailability().TopOpcodes) {
       NewBBReq.add(std::move(Group));
       continue;
     }
@@ -877,6 +1049,7 @@ void BlockGenPlanningImpl::processFunctionWithNumInstr(
 
   fillReqWithPlainInsts<RequestLimit::NumInstrs>(NumInstrsLeft,
                                                  /* Alignment */ 1);
+
   for (auto *MBB : LatchBlocks)
     FunBlocks.callWithUpdate(&FunctionRequest::add, MBB,
                              planning::BasicBlockRequest(MBB));
@@ -930,7 +1103,6 @@ static void setSizeForLoopBlock(FunctionRequestWrapper &FunBlocks,
                                 bool IsLatch, GeneratorContext &SGCtx) {
   assert(!FunBlocks.call(&FunctionRequest::contains, &SelectedMBB));
   auto &ProgCtx = SGCtx.getProgramContext();
-  const auto &Cfg = SGCtx.getConfig();
   auto &State = ProgCtx.getLLVMState();
   auto &SnpTgt = State.getSnippyTarget();
   auto BrOpc = SelectedMBB.getFirstTerminator()->getOpcode();
@@ -960,12 +1132,13 @@ static void setSizeForLoopBlock(FunctionRequestWrapper &FunBlocks,
   size_t MBBSize = State.getMBBSize(SelectedMBB);
   size_t NumOfPrimaryInstrs =
       countPrimaryInstructions(SelectedMBB.begin(), SelectedMBB.end());
+  const auto &Cfg = SGCtx.getConfig();
 
   if (PCDist.Max.value() < FilledSize) {
     std::string Desc = formatv("Loop is already filled with {0}"
                                " bytes, but max pc distance is {1}.",
                                FilledSize, PCDist.Max.value());
-    const auto &Branches = SGCtx.getConfig().PassCfg.Branches;
+    const auto &Branches = Cfg.PassCfg.Branches;
     if (Branches.isRandomCountersInitRequested() &&
         Branches.isPCDistanceRequested())
       Desc +=
@@ -1003,11 +1176,21 @@ static void setSizeForLoopBlock(FunctionRequestWrapper &FunBlocks,
   // InitialAmount allows to account for any already generated instructions
   auto InitialAmount =
       GenerationStatistics{NumOfPrimaryInstrs, /*GeneratedSize*/ MBBSize};
-  auto GenPolicy = planning::createGenPolicy(ProgCtx, Cfg.DefFlowConfig);
-  FunBlocks.call(
-      &FunctionRequest::addToBlock<InstructionGroupRequest>, &SelectedMBB,
-      planning::InstructionGroupRequest(std::move(Limit), std::move(GenPolicy),
-                                        std::move(InitialAmount)));
+  // FIXME: PatternPolicy is used here for generation top level opcodes and
+  // patterns, although it should be DefaultPolicy for top level opcodes and
+  // PatternPolicy for patterns.
+  // The full generation as in processFunctionWithNumInstr here (in the loop
+  // body) has not yet been implemented, so here it is enough to insert only
+  // opcodes and patterns without any filter.
+  // RVV is also not supported, so it makes no sense to separate generation top
+  // level opcodes and patterns. But as soon as it becomes possible, correct
+  // pipeline should also be implemented here.
+  auto PatternPolicy = planning::PatternGenPolicy(SGCtx, Cfg.DFHistogram);
+  FunBlocks.call(&FunctionRequest::addToBlock<InstructionGroupRequest>,
+                 &SelectedMBB,
+                 planning::InstructionGroupRequest(std::move(Limit),
+                                                   std::move(PatternPolicy),
+                                                   std::move(InitialAmount)));
 }
 
 void BlockGenPlanningImpl::fillReqForTopLoopBySize(const MachineLoop &ML) {

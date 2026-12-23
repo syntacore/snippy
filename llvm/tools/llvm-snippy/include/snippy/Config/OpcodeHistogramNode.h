@@ -63,7 +63,8 @@ public:
   const BaseNode *getParent() const { return Parent; }
 
   virtual double getWeight() const { return DefaultNodeWeight; }
-  virtual ResultSequenceType evaluate() const = 0;
+  ResultSequenceType evaluate() const;
+  virtual ResultSequenceType evaluateImpl() const = 0;
   virtual void accept(HistogramVisitor &) const = 0;
   virtual NodeHandle clone() const = 0;
   virtual NodeStorageType getNodeStorageType() const = 0;
@@ -112,7 +113,7 @@ public:
     return BNode->getNodeStorageType() == NodeStorageType::NumberNode;
   }
 
-  ResultSequenceType evaluate() const override {
+  ResultSequenceType evaluateImpl() const override {
     assert(isNonNegative());
     return {static_cast<unsigned>(Num.getZExtValue())};
   }
@@ -186,9 +187,9 @@ public:
     HistNode->setParent(this);
   }
 
-  ResultSequenceType evaluate() const override {
+  ResultSequenceType evaluateImpl() const override {
     assert(HistNode);
-    return HistNode->evaluate();
+    return HistNode->evaluateImpl();
   }
 
   bool compareLess(const BaseNode &Rhs) const override;
@@ -286,12 +287,13 @@ public:
     }
   }
 
-  double getTotalChildsWeight() const {
+  double getTotalChildrenWeight() const {
     auto Weights = getChildWeights();
     return std::accumulate(Weights.begin(), Weights.end(), /* init */ 0.0);
   }
 
-  ResultSequenceType evaluate() const override;
+  ResultSequenceType evaluateImpl() const override;
+  BaseNode *select() const;
 
   bool compareLess(const BaseNode &Rhs) const override;
 
@@ -328,7 +330,7 @@ public:
 private:
   SmallVector<double> getChildWeights() const;
 
-  ResultSequenceType evaluateRandChildNode() const;
+  BaseNode *selectRandChildNode() const;
 
   // We keep child BaseNodes sorted to enable efficient equality comparison.
   // For example, consider two ChoiceNodes that have the same children but in
@@ -377,7 +379,7 @@ public:
 
   double getWeight() const override;
 
-  ResultSequenceType evaluate() const override;
+  ResultSequenceType evaluateImpl() const override;
 
   bool compareLess(const BaseNode &Rhs) const override;
 
@@ -428,7 +430,7 @@ public:
   RepeatNode(NodeHandle NodePtr, unsigned SingleElem)
       : RepeatNode(std::move(NodePtr), RangeType(SingleElem, SingleElem)) {}
 
-  ResultSequenceType evaluate() const override;
+  ResultSequenceType evaluateImpl() const override;
 
   bool compareLess(const BaseNode &Rhs) const override;
 

@@ -1,0 +1,27 @@
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-sew64.yaml
+
+# Illegal when SEW = 64: VNSRA_WI, VNSRL_WI, VNCLIP_WX, VFNCVT_F_X_W.
+histogram-patterns:
+  - MixedConsecutive: "VNSRA_WI | VADD_VX * VNSRL_WI | VADD_VV"
+  - IllegalPattern: "(VLE16_V * VNCLIP_WX | VNSRA_WI^2) | VFNCVT_F_X_W"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: IllegalPattern, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK: error: Can't find suitable RVV configuration for histogram pattern
+# CHECK-SAME: IllegalPattern.

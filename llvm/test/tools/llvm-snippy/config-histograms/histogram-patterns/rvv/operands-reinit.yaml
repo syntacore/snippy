@@ -1,0 +1,59 @@
+# RUN: llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VADD_VV * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+  - MixedRandom: "(VLE32_V | VWADD_VV | VLSEG2E32_V | VL2RE8_V | VS2R_V) ^ [4 : 8]"
+  - MixedLdSt: "VLE16_V * VLE16FF_V * VLSE32_V * VLSSEG2E32_V"
+  - VectorWithLdSt: "(LD | VLSE64_V | SD | VSSE64_V) ^ [4 : 8]"
+
+operands-reinitialization:
+    - type: valuegram
+      weight: 1.0
+      opcodes:
+        - "VWADD_VV":
+            - type: operands
+              values: [0x1, 0x2]
+        - "VADD_VV":
+            - type: operands
+              values: [0x1, 0x2]
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: MixedRandom, 1.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [pattern: VectorWithLdSt, 1.0]
+   - [VWADD_VV, 1.0]
+
+# CHECK: warning: (inconsistent-options) Operands reinitialization does not
+# CHECK-SAME: apply to opcodes from patterns: This feature will apply only to
+# CHECK-SAME: standalone opcodes from the histogram.
+# CHECK: warning: (inconsistent-options) Unused regex in opcode valuegram: No
+# CHECK-SAME: opcode has been matched by "VADD_VV".
+
+# COM: check MixedConsecutive pattern
+# CHECK: VLE8_V
+# CHECK-NEXT: VADD_VV
+# CHECK-NEXT: VLSEG2E32_V
+# CHECK-NEXT: VL2RE8_V
+# CHECK-NEXT: VS2R_V
+
+# COM: check MixedLdSt pattern
+# CHECK: VLE16_V
+# CHECK-NEXT: VLE16FF_V
+# CHECK-NEXT: VLSE32_V
+# CHECK-NEXT: VLSSEG2E32_V
+
+# CHECK: VWADD_VV

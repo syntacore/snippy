@@ -1,0 +1,41 @@
+# RUN: not llvm-snippy %s |& FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VADD_VX * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+
+branches:
+  number-of-loop-iterations:
+    min: 4
+    max: 4
+  max-depth:
+    if: 3
+    loop: 1
+  loop-counters:
+    random-init:
+      enabled: on
+      min: 1
+      max: 100
+  distance:
+    pc:
+      min: 64
+      max: 128
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [BNE, 1.0]
+   - [BGE, 1.0]
+
+# CHECK: error: Generation by size with rvv is not supported yet

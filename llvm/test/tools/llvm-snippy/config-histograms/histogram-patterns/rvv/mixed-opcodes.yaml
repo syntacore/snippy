@@ -1,0 +1,39 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 1000
+  dump-mf: on
+  verify-gen-histogram: on
+  histogram-must-succeed: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VADD_VX * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+  - MixedRandom: "(VLE32_V | VADD_VX | VLSEG2E32_V | VL2RE8_V | VS2R_V) ^ [4 : 6]"
+  - MixedLdSt: "VLE16_V * VLE16FF_V * VLSE32_V * VLSSEG2E32_V"
+  - VectorWithLdSt: "((LD * VLSE64_V) | (SD * VSSE64_V)) ^ [2 : 3]"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: VectorWithLdSt, 10.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [VWADD_VV, 1.0]
+
+# COM: check MixedConsecutive pattern
+# CHECK: VLE8_V
+# CHECK-NEXT: VADD_VX
+# CHECK-NEXT: VLSEG2E32_V
+# CHECK-NEXT: VL2RE8_V
+# CHECK-NEXT: VS2R_V
+
+# COM: check MixedLdSt pattern
+# CHECK: VLE16_V
+# CHECK-NEXT: VLE16FF_V
+# CHECK-NEXT: VLSE32_V
+# CHECK-NEXT: VLSSEG2E32_V

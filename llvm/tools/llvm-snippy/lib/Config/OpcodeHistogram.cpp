@@ -126,7 +126,6 @@ OpcodeHistogram OpcodeHistogramNormalization::denormalize(yaml::IO &IO) {
         Result.insertTopOpcode(Tgt.getInternalOpcode(Opc), WeightRes);
     }
   }
-  Result.BaseRegisterGroups = std::move(HistPatterns.BaseRegisterGroups);
   // Recalculate opcodes state for the fully constructed histogram
   Result.reinitOpcodesState();
   return Result;
@@ -154,7 +153,6 @@ std::string OpcodeHistogramNormalization::insertHistogramNode(
     Hist.insert(HistPatterns.clone(Name));
   else
     Hist.emplace<HistogramNode>(Name, HistPatterns.clone(Name), Weight);
-  Hist.HasPatterns = true;
   return "";
 }
 
@@ -235,11 +233,11 @@ unsigned OpcodeHistogram::getCFInstrsNum(unsigned InstrsNum,
                           return Accumulation + Hist.second;
                         return Accumulation;
                       });
-  double TotalWeight = getTotalChildsWeight();
-
-  double CFInstrsRatio = CFInstrsWeight / TotalWeight;
-  if (!std::isfinite(CFInstrsRatio))
+  if (isZero(CFInstrsWeight))
     return 0;
+  double TotalWeight = getTotalChildrenWeight();
+  double CFInstrsRatio = CFInstrsWeight / TotalWeight;
+  assert(std::isfinite(CFInstrsRatio));
 
   double CFInstrsNum = InstrsNum * CFInstrsRatio;
   if (CFInstrsNum > std::numeric_limits<int>::max())
@@ -291,6 +289,72 @@ bool OpcodeHistogram::hasPlainInstrs(const OpcodeCache &OpCC,
     auto *Desc = OpCC.desc(Opcode);
     return Desc && !Tgt.isCall(Desc->getOpcode()) && !Desc->isBranch();
   });
+}
+
+// The mathematical expectation of the number of instructions that a histogram
+// node gives in one selection.
+//  | — weighted average by weight
+//  * - sum of the lengths
+//  ^ — length multiplied by the average power
+static double getAvgNodeLength(const BaseNode &Node) {
+  if (isa<OpcodeNode>(&Node) || isa<NumberNode>(&Node))
+    return 1.0;
+
+  if (auto *Hist = dyn_cast<HistogramNode>(&Node))
+    return getAvgNodeLength(Hist->getArg());
+
+  if (auto *Or = dyn_cast<ChoiceNode>(&Node)) {
+    double TotalWeight = Or->getTotalChildrenWeight();
+    if (TotalWeight == 0.0)
+      return 0.0;
+    double Acc = 0.0;
+    for (auto &Child : *Or)
+      Acc += Child->getWeight() * getAvgNodeLength(*Child);
+    return Acc / TotalWeight;
+  }
+
+  if (auto *Mul = dyn_cast<CartesianNode>(&Node)) {
+    double Acc = 0.0;
+    for (auto &Child : *Mul)
+      Acc += getAvgNodeLength(*Child);
+    return Acc;
+  }
+
+  // ^[lo, hi] - (lo+hi)/2 * length of the argument.
+  if (auto *Rep = dyn_cast<RepeatNode>(&Node)) {
+    auto [Lo, Hi] = Rep->range();
+    double MidDegree = (static_cast<double>(Lo) + Hi) / 2.0;
+    return MidDegree * getAvgNodeLength(*Rep->getArg());
+  }
+  llvm_unreachable("Unhandled histogram node type");
+}
+
+unsigned OpcodeHistogram::getPatternsInstrNum(unsigned InstrsNum) const {
+  if (!hasPatterns())
+    return 0;
+
+  double PatternInstrWeight = 0.0;
+  for (auto &&[Pattern, Weight] : patterns()) {
+    assert(Pattern);
+    PatternInstrWeight += Weight * getAvgNodeLength(*Pattern);
+  }
+
+  double TotalInstrWeight = PatternInstrWeight;
+  TotalInstrWeight += getTopOpcodesWeight([](unsigned) { return true; });
+
+  assert(std::isfinite(TotalInstrWeight));
+  if (TotalInstrWeight == 0.0)
+    return 0;
+
+  double PatternRatio = PatternInstrWeight / TotalInstrWeight;
+  double PatternsNum = InstrsNum * PatternRatio;
+
+  assert(std::isfinite(PatternsNum));
+  if (PatternsNum > std::numeric_limits<unsigned>::max())
+    return std::numeric_limits<unsigned>::max();
+  if (PatternsNum < 1.0)
+    return 0;
+  return static_cast<unsigned>(PatternsNum);
 }
 
 } // namespace llvm

@@ -13,6 +13,7 @@
 #include "snippy/Simulator/Targets/RISCV.h"
 #include "snippy/Support/ProbabilityUtils.h"
 #include "snippy/Support/RandUtil.h"
+#include "snippy/Target/Target.h"
 
 #include "llvm/ADT/BitVector.h"
 
@@ -474,7 +475,8 @@ using RVVConfigSquasher = std::map<SewLmulPair, VLSquasher>;
 
 // This class is a pair of a configuration object and a flag that indicates
 // whether there are available opcodes for this configuration or not.
-template <typename T> using WithAvailability = std::pair<T, bool>;
+template <typename T>
+using WithAvailability = std::pair<T, OpcodesAvailability>;
 
 struct RVVPrimaryConfigGenerator final {
   static constexpr size_t LMULSize = LMULEnumList::Arr.size();
@@ -496,7 +498,7 @@ struct RVVPrimaryConfigGenerator final {
   // weights are 0.0. The std::discrete_distribution is not optimized for
   // such cases.
   mutable RVVConfigsDistribution Dist;
-  BitVector HasRVVConfigAvailableOpcodes;
+  std::vector<OpcodesAvailability> HasRVVConfigAvailableOpcodes;
 
 private:
   mutable std::optional<RVVConfigsDistributionParam>
@@ -510,16 +512,18 @@ public:
          const ProbableItems<VLGeneratorHolder> &VLGenerators,
          unsigned MinVMBitWidth, bool IsForVSETIVLI,
          const ProbableItems<PrimaryDistBuilderHolder> &PrimaryDistBuilders,
-         const OpcodeHistogram::TopOpcodesType &Hist, const RISCVSubtarget &ST,
+         const OpcodeHistogram &Hist, const RISCVSubtarget &ST,
          detail::RVVConfigSquasher &ConfigSquasher);
 
 private:
-  bool fillConfigsDistributions(ArrayRef<double> Weights,
-                                const OpcodeHistogram::TopOpcodesType &Hist,
-                                const RISCVSubtarget &ST, unsigned VLEN,
-                                detail::RVVConfigSquasher &CfgSquasher);
+  OpcodesAvailability
+  fillConfigsDistributions(ArrayRef<double> Weights,
+                           const OpcodeHistogram &Hist,
+                           const RISCVSubtarget &ST, unsigned VLEN,
+                           detail::RVVConfigSquasher &CfgSquasher);
 
-  unsigned generateIdx(const RVVConfigsDistributionParam &Param) const;
+  WithAvailability<RVVPrimaryConfig>
+  generate(const RVVConfigsDistributionParam &Param) const;
 
 public:
   RVVPrimaryConfig idxToConfig(size_t Idx) const {

@@ -404,6 +404,8 @@ the target executable section is full.
 
   -  Burst mode
 
+  -  Histogram Patterns
+
 **-seed**
 
 Seed for instruction generation. If you do not
@@ -1036,8 +1038,9 @@ Incompatible Features and Restrictions
 
 .. important::
 
-   **RISC-V:** RVV instructions cannot be used in patterns.
-   This restriction will be eliminated in future snippy versions.
+   For vector patterns, at least one compatible RVV configuration must exist
+   in `riscv-vector-unit`. See `Reachable Vector Configurations
+   <#reachable-vector-configurations>`__ for details.
 
 
 Possibility of Incomplete Pattern Expansion
@@ -2324,6 +2327,12 @@ in the ``burst`` key, which you can add:
    Currently, RISC-V VSET instructions, calls, and branches cannot be
    generated within a burst group. If an unsupported opcode is specified in the
    custom burst group, it will be generated outside this group.
+
+.. important::
+
+   For vector burst groups, at least one compatible RVV configuration must exist
+   in `riscv-vector-unit`. See `Reachable Vector Configurations
+   <#reachable-vector-configurations>`__ for details.
 
 Following is an example of the ``burst`` key:
 
@@ -3952,12 +3961,9 @@ initialized. For example:
 
 .. important::
 
-   **RISC-V:** Currently, this functionality does not support
-   initialization of vector registers.
-
-.. important::
-
-   This feature is currently incompatible with `Histogram Patterns`_.
+   If you use this feature together with `Histogram Patterns`_, then
+   reinitialization will apply only to standalone opcodes from the histogram. This
+   option does not apply to opcodes from patterns yet.
 
 The input YAML file can have one of the following formats:
 
@@ -3972,6 +3978,8 @@ The input YAML file can have one of the following formats:
               - [ F0,  0x01 ]
               - [ F1,  0x02 ]
               ...
+              - [ V0,  0x0000d00000000002a000000000000001 ]
+              - [ V1,  0x00000a00000000200b00000000000010 ]
 
 -  Probabilistic patterns for groups of registers. The values you
    provide in this format are consistent with the format of
@@ -3988,6 +3996,10 @@ The input YAML file can have one of the following formats:
           values:
             - [0123, 1.0]
             - [0xAA, 1.0]
+        - reg-type: V
+          values:
+            - [0xD00000000002A000000000000001, 1.0]
+            - [0xA00000000200B00000000000010, 1.0]
 
 For example:
 
@@ -4560,6 +4572,21 @@ configuration depends on the mode in which the generation takes place:
 
    In this mode, the ``VSET*`` instructions cannot be used for any
    configuration, because they are considered support instructions.
+
+.. important::
+
+   For every vector burst group (see `Burst Mode`_) and every vector histogram
+   pattern (see `Histogram Patterns`_), at least one compatible RVV configuration
+   in ``riscv-vector-unit`` must be specified.
+   A RVV configuration is considered compatible with:
+
+   - burst group if at least one opcode from it is valid for this configuration
+   - pattern if at least one opcode sequence from it is valid for this configuration
+
+   Otherwise, snippy generates errors:
+
+   - Cannot find suitable RVV configuration for burst group [<opcodes>].
+   - Cannot find suitable RVV configuration for histogram pattern <name>.
 
 .. note::
 

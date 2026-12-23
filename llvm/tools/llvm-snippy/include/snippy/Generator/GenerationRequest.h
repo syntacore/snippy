@@ -226,11 +226,12 @@ public:
   SingleContextGroup() = default;
 
   bool hasModeChange() const { return ModeChangingPolicy.has_value(); }
-  bool hasAvailableOpcodes() const {
+  OpcodesAvailability getOpcodesAvailability() const {
     // If there is no mode change policy in the single context group, then there
     // are no restrictions on opcodes and all are available.
-    return !ModeChangingPolicy.has_value() ||
-           ModeChangingPolicy->hasAvailableOpcodes();
+    if (!ModeChangingPolicy.has_value())
+      return {/*TopOpcodes=*/true, /*Patterns=*/true};
+    return ModeChangingPolicy->getOpcodesAvailability();
   }
   OpcodeFilterType getOpcodeFilter() const {
     if (!ModeChangingPolicy.has_value())
@@ -312,15 +313,17 @@ public:
     });
   }
 
-  size_t numLegalIGs() const {
+  size_t numLegalTopOpcodesIGs() const {
     return std::accumulate(begin(), end(), 0u, [](auto Acc, const auto &Entry) {
-      return Acc + (Entry.hasAvailableOpcodes() ? Entry.numIGs() : 0u);
+      return Acc +
+             (Entry.getOpcodesAvailability().TopOpcodes ? Entry.numIGs() : 0u);
     });
   };
 
-  size_t numLegalContexts() const {
-    return count_if(
-        *this, [](const auto &Entry) { return Entry.hasAvailableOpcodes(); });
+  size_t numLegalTopOpcodesContexts() const {
+    return count_if(*this, [](const auto &Entry) {
+      return Entry.getOpcodesAvailability().TopOpcodes;
+    });
   };
 
   using vector::begin;
@@ -391,7 +394,7 @@ public:
 
   void setFinalInstr(const MCInstrDesc *Desc) { FinalInstrDesc = Desc; }
 
-  SmallVector<size_t> getNumLegalCtxGroupsPerMBBs(
+  SmallVector<size_t> getNumLegalTopOpcodesCtxGroupsPerMBBs(
       const std::vector<const MachineBasicBlock *> &Blocks) const {
     SmallVector<size_t> ModeChangesPerMBBs;
     ModeChangesPerMBBs.reserve(Blocks.size());
@@ -400,7 +403,7 @@ public:
                 auto Found = map::find(MBB);
                 assert(Found != map::end());
                 auto &BBReq = Found->second;
-                return BBReq.numLegalContexts();
+                return BBReq.numLegalTopOpcodesContexts();
               });
     return ModeChangesPerMBBs;
   }
@@ -479,8 +482,7 @@ public:
     if (Limit.isNumLimit() || Limit.isReached(MFStats))
       return {};
     std::vector<InstructionGroupRequest> Reqs;
-    auto &ProgCtx = GC->getProgramContext();
-    auto &&GP = DefaultGenPolicy(ProgCtx, GC->getConfig().DefFlowConfig);
+    auto &&GP = DefaultGenPolicy(*GC);
     if (Limit.isSizeLimit()) {
       auto SizeLeft = Limit.getSizeLeft(MFStats);
       Reqs.emplace_back(RequestLimit::Size{SizeLeft}, std::move(GP));

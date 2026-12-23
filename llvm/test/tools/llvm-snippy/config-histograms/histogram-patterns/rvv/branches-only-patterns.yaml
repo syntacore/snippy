@@ -1,0 +1,28 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-all.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VADD_VX * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [BLT, 1.0]
+
+# COM: check MixedConsecutive pattern
+# CHECK: VLE8_V
+# CHECK-NEXT: VADD_VX
+# CHECK-NEXT: VLSEG2E32_V
+# CHECK-NEXT: VL2RE8_V
+# CHECK-NEXT: VS2R_V
+
+# CHECK: BLT

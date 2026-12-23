@@ -36,6 +36,7 @@ public:
     assert(Cfg);
     return *Cfg;
   }
+  void setConfig(Config &NewCfg) { Cfg = &NewCfg; }
 };
 
 } // namespace snippy

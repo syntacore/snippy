@@ -1,0 +1,30 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+# COM: This test checks that if there are no valid patterns in the histogram
+#      (for any rvv config), then only top opcodes are generated.
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-sew64.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VWADD_VV * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+  - MixedLdSt: "VLE8_V * VWSUB_VV * VLSE32_V * VLSSEG2E32_V"
+  - VectorWithLdSt: "VLE8_V * ((LD * VNCLIPU_WV) | (SD * VNSRA_WI)) ^ [2 : 4]"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [pattern: VectorWithLdSt, 10.0]
+   - [VADD_VV, 1.0]
+
+# CHECK-NOT: VLE8_V
+# CHECK: VADD_VV
+# CHECK-NOT: VLE8_V

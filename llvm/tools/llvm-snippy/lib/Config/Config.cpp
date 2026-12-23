@@ -1243,9 +1243,14 @@ static void normalizeRegInitOptions(Config &Cfg, LLVMState &State,
     snippy::fatal("Incompatible options",
                   "-valuegram-operands-regs-init-outputs available only if "
                   "-valuegram-operands-regs specified");
-  if (Opts.ValueGramRegsDataFile.isSpecified() && Cfg.Histogram.hasPatterns())
-    snippy::fatal("Usage of valuegram-operands-regs option with specified "
-                  "histogram-patterns is prohibited");
+  if ((Cfg.DefFlowConfig.OperandsReinitialization.has_value() ||
+       Opts.ValueGramRegsDataFile.isSpecified()) &&
+      Cfg.Histogram.hasPatterns())
+    snippy::warn(
+        WarningName::InconsistentOptions,
+        "Operands reinitialization does not apply to opcodes from patterns",
+        "This feature will apply only to standalone opcodes"
+        " from the histogram.");
 
   if (Opts.ValueGramRegsDataFile.isSpecified()) {
     Cfg.DefFlowConfig.Valuegram.emplace();
@@ -1348,6 +1353,8 @@ static void mapOpcodeHistogram(yaml::IO &IO, Config &Info) {
   if (ProgramOpts.DefineMainHistogram.isSpecified() && !DefMainHist.empty())
     HistNorm->DefineMainHist = DefMainHist;
   IO.mapOptional("histogram", HistNorm->OpcHistSeq);
+  Info.DefFlowConfig.BaseRegisterGroups =
+      HistNorm->HistPatterns.BaseRegisterGroups;
 }
 
 void yaml::MappingTraits<Config>::mapping(yaml::IO &IO, Config &Info) {
@@ -1730,20 +1737,23 @@ static void checkFullSizeGenerationRequirements(const MCInstrInfo &II,
                                                 const SnippyTarget &Tgt,
                                                 const OpcodeCache &OpCC,
                                                 const Config &Cfg) {
-  bool FillCodeSectionMode = !Cfg.PassCfg.InstrsGenerationConfig.NumInstrs;
-  if (FillCodeSectionMode && Cfg.Histogram.hasCFInstrs(OpCC))
+  if (Cfg.PassCfg.InstrsGenerationConfig.NumInstrs)
+    return;
+  if (Cfg.Histogram.hasCFInstrs(OpCC))
     snippy::fatal(
         "when -num-instrs=all is specified, branches are not supported");
-  if (FillCodeSectionMode && Cfg.Histogram.hasCallInstrs(Tgt))
+  if (Cfg.Histogram.hasCallInstrs(Tgt))
     snippy::fatal("when -num-instrs=all is specified, calls are not supported");
 
-  if (FillCodeSectionMode && Cfg.CommonPolicyCfg->TrackCfg.Selfcheck)
+  if (Cfg.CommonPolicyCfg->TrackCfg.Selfcheck)
     snippy::fatal(
         "when -num-instrs=all is specified, selfcheck is not supported");
-  if (FillCodeSectionMode && Cfg.BurstConfig &&
-      Cfg.BurstConfig->Burst.Mode != BurstMode::Basic)
+  if (Cfg.BurstConfig && Cfg.BurstConfig->Burst.Mode != BurstMode::Basic)
     snippy::fatal(
         "when -num-instrs=all is specified, burst mode is not supported");
+  if (Cfg.Histogram.hasPatterns())
+    snippy::fatal("when -num-instrs=all is specified, histogram patterns are "
+                  "not supported");
 }
 
 static size_t getMinimumSelfcheckSize(const Config &Cfg) {
@@ -1827,7 +1837,7 @@ static void checkOpcodeToSettingsMap(const WeightedOpcToSettingsMaps &Map,
                                      const OpcodeCache &OpCC,
                                      const LLVMState &State) {
   const auto &Tgt = State.getSnippyTarget();
-  for (auto Opc : Histogram.uniqueOpcodes()) {
+  for (auto Opc : make_first_range(Histogram.topOpcodes())) {
     for (auto &&DataSourceMapAndWeight : Map) {
       auto &DataSourceMap = DataSourceMapAndWeight.first;
       assert(DataSourceMap.count(Opc));
@@ -2084,7 +2094,6 @@ void Config::complete(LLVMState &State, const OpcodeCache &OpCC) {
     return BurstOpcodes.count(Opc);
   };
   // Data flow histogram.
-  auto &DFHistogram = DefFlowConfig.DataFlowHistogram;
   DFHistogram = Histogram;
   deleteCallsIfNeeded(State, OpCC, DFHistogram, *this);
   auto DFOpcodesToErase = [&](unsigned Opcode) {
@@ -2095,6 +2104,8 @@ void Config::complete(LLVMState &State, const OpcodeCache &OpCC) {
            !Tgt.canBeGeneratedAsCommonInstr(*Desc);
   };
   DFHistogram.eraseTopOpcodes(std::move(DFOpcodesToErase));
+  // Top opcodes histogram.
+  TopOpcHistogram.insertTopOpcodes(DFHistogram.topOpcodes());
 
   // Control flow histogram:
   auto &CFHistogram = PassCfg.BranchOpcodes;

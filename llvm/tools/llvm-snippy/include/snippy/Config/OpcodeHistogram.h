@@ -99,8 +99,7 @@ using OpcodeFilterType = std::function<bool(unsigned)>;
 //
 class OpcodeHistogram final : private ChoiceNode {
   using ChoiceNode::evaluate;
-  using ChoiceNode::getTotalChildsWeight;
-  using ChoiceNode::insert;
+  using ChoiceNode::getTotalChildrenWeight;
 
   auto getTopNodesPtrRange() const {
     return llvm::map_range(ChoiceNode::range(), [](auto &&PtrNode) {
@@ -111,6 +110,8 @@ class OpcodeHistogram final : private ChoiceNode {
 
 public:
   using ChoiceNode::empty;
+  using ChoiceNode::insert;
+  using ChoiceNode::select;
   using ChoiceNode::size;
   using TopOpcodesType = std::map<unsigned, double>;
 
@@ -265,7 +266,13 @@ public:
     return (!isProbabilityZero(Opcodes) || ...);
   }
 
-  bool hasPatterns() const { return HasPatterns; }
+  bool hasPatterns() const { return range_size(patterns()) > 0; }
+
+  // This is a heuristic function that allows to estimate the number of
+  // instructions that need to be generated in pattern sequences. It is used in
+  // BlockGenPlanningPass so that we can understand what part of all
+  // instructions in the snippet should be patterns.
+  unsigned getPatternsInstrNum(unsigned InstrsNum) const;
 
   bool operator==(const OpcodeHistogram &Rhs) const {
     return ChoiceNode::isEqual(Rhs);
@@ -273,9 +280,6 @@ public:
 
   friend struct llvm::OpcodeHistogramNormalization;
 
-  std::optional<OpcodeGroupsTy> BaseRegisterGroups;
-
-private:
   // After any modifications to the histogram (insertions / deletions), we must
   // recalculate the weights (probabilities) for all opcodes.
   void reinitOpcodesState() {
@@ -283,6 +287,7 @@ private:
     reinitTopOpcodeWeights();
   }
 
+private:
   void reinitProbabilityVisitor() {
     ProbVisitor.reinit(static_cast<ChoiceNode>(*this));
   }
@@ -302,7 +307,6 @@ private:
     return OpcPtr && OpcPtr->isTopOpcode();
   }
 
-  bool HasPatterns = false;
   // To prevent constantly traversing the tree in search of top opcodes,
   // we store them as an additional field.
   TopOpcodesType TopOpcodes;

@@ -51,7 +51,7 @@ public:
   ValuegramGenPolicy &operator=(ValuegramGenPolicy &&) = default;
 
   ValuegramGenPolicy(
-      SnippyProgramContext &ProgCtx, const DefaultPolicyConfig &Cfg,
+      GeneratorContext &GenCtx,
       std::unique_ptr<IOperandsReinitializationValueSource> OperandsValueSource,
       OpcodeFilterType Filter = {});
 

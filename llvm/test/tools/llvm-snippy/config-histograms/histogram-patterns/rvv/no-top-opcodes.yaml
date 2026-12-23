@@ -1,0 +1,51 @@
+# RUN: llvm-snippy %s | FileCheck %s
+
+# COM: This test checks that if there are no valid opcodes in the histogram
+#      (for any rvv config), then only patterns are generated.
+
+options:
+  mtriple: riscv64
+  mattr: +v
+  num-instrs: 100
+  dump-mf: on
+  rvv-init-mode: loads
+
+include:
+  - Inputs/rvv-sections.yaml
+  - Inputs/rvv-unit-sew64.yaml
+
+histogram-patterns:
+  - MixedConsecutive: "VLE8_V * VADD_VX * VLSEG2E32_V * VL2RE8_V * VS2R_V"
+  - MixedLdSt: "VLE16_V * VLE16FF_V * VLSE32_V * VLSSEG2E32_V"
+
+histogram:
+   - [pattern: MixedConsecutive, 1.0]
+   - [pattern: MixedLdSt, 1.0]
+   - [VWSUB_VV, 1.0]
+   - [VNSRA_WI, 1.0]
+   - [VNCLIPU_WV, 1.0]
+
+# CHECK-NOT: VWSUB_VV
+# CHECK-NOT: VNSRA_WI
+# CHECK-NOT: VNCLIPU_WV
+
+# COM: check MixedConsecutive pattern
+# CHECK: VLE8_V
+# CHECK-NEXT: VADD_VX
+# CHECK-NEXT: VLSEG2E32_V
+# CHECK-NEXT: VL2RE8_V
+# CHECK-NEXT: VS2R_V
+
+# CHECK-NOT: VWSUB_VV
+# CHECK-NOT: VNSRA_WI
+# CHECK-NOT: VNCLIPU_WV
+
+# COM: check MixedLdSt pattern
+# CHECK: VLE16_V
+# CHECK-NEXT: VLE16FF_V
+# CHECK-NEXT: VLSE32_V
+# CHECK-NEXT: VLSSEG2E32_V
+
+# CHECK-NOT: VWSUB_VV
+# CHECK-NOT: VNSRA_WI
+# CHECK-NOT: VNCLIPU_WV

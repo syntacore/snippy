@@ -167,8 +167,11 @@ public:
             return nullptr;
           } else if constexpr (std::is_same_v<std::decay_t<decltype(PolicyCfg)>,
                                               const CommonPolicyConfig *>) {
+            assert(PolicyCfg);
             return PolicyCfg;
           } else {
+            assert(PolicyCfg);
+            assert(PolicyCfg->Common);
             return PolicyCfg->Common;
           }
         },
@@ -365,9 +368,9 @@ public:
     return OpcodeFilter;
   }
 
-  bool hasAvailableOpcodes() const {
+  OpcodesAvailability getOpcodesAvailability() const {
     assert(MCC);
-    return MCC->hasAvailableOpcodes();
+    return MCC->getOpcodesAvailability();
   }
 
   void print(raw_ostream &OS) const {
@@ -378,22 +381,17 @@ public:
 
 class DefaultGenPolicy final : public detail::EmptyFinalizeMixin {
   OpcGenHolder OpcGen;
-  const DefaultPolicyConfig *Cfg;
-  std::vector<InstructionRequest> Instructions;
-  unsigned Idx = 0;
+  DefaultPolicyConfig Cfg;
 
 public:
-  DefaultGenPolicy(const DefaultGenPolicy &Other)
-      : Cfg(Other.Cfg), Instructions(Other.Instructions), Idx(Other.Idx) {
+  DefaultGenPolicy(const DefaultGenPolicy &Other) : Cfg(Other.Cfg) {
     assert(Other.OpcGen);
     OpcGen = Other.OpcGen->copy();
   }
 
   DefaultGenPolicy(DefaultGenPolicy &&) = default;
 
-  DefaultGenPolicy(SnippyProgramContext &ProgCtx,
-                   const DefaultPolicyConfig &Cfg,
-                   OpcodeFilterType Filter = {});
+  DefaultGenPolicy(GeneratorContext &GenCtx, OpcodeFilterType Filter = {});
 
   DefaultGenPolicy &operator=(const DefaultGenPolicy &Other) {
     DefaultGenPolicy Tmp = Other;
@@ -411,6 +409,50 @@ public:
   bool isInseparableBundle() const { return false; }
 
   void print(raw_ostream &OS) const { OS << "Default Generation Policy\n"; }
+};
+
+class PatternGenPolicy final : public detail::EmptyFinalizeMixin {
+  OpcGenHolder OpcGen;
+  DefaultPolicyConfig Cfg;
+  OpcodeHistogram Histogram;
+  std::vector<InstructionRequest> Instructions;
+  unsigned Idx = 0;
+
+public:
+  std::optional<InstructionRequest> next() {
+    if (Idx < Instructions.size())
+      return Instructions[Idx++];
+    return std::nullopt;
+  }
+
+  PatternGenPolicy(const PatternGenPolicy &Other)
+      : Cfg(Other.Cfg), Histogram(Other.Histogram),
+        Instructions(Other.Instructions), Idx(Other.Idx) {
+    assert(Other.OpcGen);
+    OpcGen = Other.OpcGen->copy();
+  }
+
+  PatternGenPolicy(PatternGenPolicy &&) = default;
+
+  PatternGenPolicy(GeneratorContext &GenCtx, OpcodeHistogram Histogram,
+                   OpcodeFilterType Filter = {});
+
+  PatternGenPolicy &operator=(const PatternGenPolicy &Other) {
+    PatternGenPolicy Tmp = Other;
+    std::swap(*this, Tmp);
+    return *this;
+  }
+
+  PatternGenPolicy &operator=(PatternGenPolicy &&) = default;
+
+  void initialize(InstructionGenerationContext &InstrGenCtx,
+                  const RequestLimit &Limit);
+
+  // FIXME: It should be `true` here. But due to the problem described in
+  // initialize, it won't work right now. It needs to be fixed.
+  bool isInseparableBundle() const { return false; }
+
+  void print(raw_ostream &OS) const { OS << "Pattern Generation Policy\n"; }
 };
 
 class BurstGenPolicy final : public detail::EmptyFinalizeMixin {
@@ -638,8 +680,7 @@ inline void print(const GenPolicy &Pol, raw_ostream &OS) {
   Pol.Impl->print(OS);
 }
 
-GenPolicy createGenPolicy(SnippyProgramContext &ProgCtx,
-                          const DefaultPolicyConfig &Cfg,
+GenPolicy createGenPolicy(GeneratorContext &GenCtx,
                           OpcodeFilterType Filter = {});
 
 template <typename OperandsTy>
