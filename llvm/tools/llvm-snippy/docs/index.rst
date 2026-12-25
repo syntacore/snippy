@@ -180,11 +180,10 @@ Adding Options
 
 Specify `options <#options>`__ to run snippy on in the
 configuration file(s) under the ``options`` key. Though the ``options``
-key is not mandatory, if you decide to add them, the preferred approach
-is to have them all in one place.
+key is not mandatory, if you decide to add them, you can keep them together in one place.
 
 Alternatively, you can specify the options via the command line when
-running snippy, though it is a less-preferred approach. As with several
+running snippy. As with several
 configuration files, if you provide several command-line options, snippy
 then combines them and adds them to the resulting configuration. For example:
 
@@ -195,9 +194,8 @@ then combines them and adds them to the resulting configuration. For example:
 .. important::
 
    The syntax of specifying options in a YAML file and in the command
-   line is different. Since the preferred approach is to provide options
-   via a configuration file, all examples in this guide present the
-   respective format. However, for some options, the guide provides
+   line is different. Most of the examples in this guide present the
+   YAML file format. However, for some options, the guide provides
    examples of both approaches.
 
 For the details on the options and how you can specify them, refer to
@@ -209,7 +207,6 @@ Limitations
 ~~~~~~~~~~~
 
 -  You cannot specify the same option in the command line and in YAML.
-   Specifying an option via a YAML file is preferred.
 
 -  You cannot specify an option more than once in a YAML file.
 
@@ -3359,9 +3356,7 @@ Options
 
 As described in the `Running Snippy <#running-snippy>`__ chapter, you
 can specify the options for your configuration either in the
-configuration YAML file(s) or in the command line. The preferred
-approach is to do it via a YAML file, so the examples in the guide have
-the respective format.
+configuration YAML file(s) or in the command line.
 
 You provide options via the ``options`` top-level key in configuration
 file(s) or as includes (`sublayouts <#sublayouts>`__). If you specify
@@ -3380,10 +3375,6 @@ See the chapters that follow for details.
 
 Specifying Options in YAML Files
 --------------------------------
-
-.. note::
-
-   This approach is preferred.
 
 To specify options in the configuration YAML file(s), list them in the
 ``options`` key. You can use the ``options`` key in the following layout
@@ -3414,7 +3405,7 @@ enter long lists of options:
 
 .. note::
 
-   Although the preferred approach of specifying snippy options is to use a
+   Although the preferred approach is to use a
    single YAML file with all required parameters, you can use more
    than one file as an argument and specify the ``options`` key in any
    of them. If you use more than one file to base the snippy run on, it
@@ -6434,7 +6425,6 @@ and a handful of its “basic” instructions. The supported
 subset is intended mainly for demonstration and simple
 testing purposes; the list of supported and tested instructions can be found in
 the test/tools/llvm-snippy/aarch64 directory.
-
 
 .. rst-class:: break_before
 
