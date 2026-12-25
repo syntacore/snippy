@@ -156,17 +156,6 @@ std::vector<InstrIt> collectSelfcheckCandidates(
   return Candidates;
 }
 
-template <typename InstrIt>
-static void reportGeneratorRollback(InstrIt ItBegin, InstrIt ItEnd) {
-  LLVM_DEBUG(
-      dbgs() << "Generated instructions: \n"; for (auto CurInstr = ItBegin;
-                                                   CurInstr != ItEnd;
-                                                   ++CurInstr) {
-        CurInstr->print(dbgs());
-        dbgs().flush();
-      } dbgs() << "are not valid. Regeneration...\n";);
-}
-
 static void storeRefValue(InstructionGenerationContext &InstrGenCtx,
                           MemAddr Addr, APInt Val) {
   auto &ProgCtx = InstrGenCtx.ProgCtx;
@@ -617,76 +606,78 @@ controlNaNPropagation(InstrIt Begin, InstrIt End,
                   "Failed to execute float overwrite on model");
 }
 
-static bool sizeLimitIsExceeded(const planning::RequestLimit &Lim,
-                                const GenerationStatistics &CommitedStats,
-                                size_t NewGeneratedCodeSize) {
-  if (!Lim.isSizeLimit())
-    return false;
-  return NewGeneratedCodeSize > Lim.getSizeLeft(CommitedStats);
+static void printInstructions(raw_ostream &OS,
+                              MachineBasicBlock::iterator ItBegin,
+                              MachineBasicBlock::iterator ItEnd) {
+  std::for_each(ItBegin, ItEnd, [&](const MachineInstr &MI) { MI.print(OS); });
 }
 
-template <typename InstrIt>
-GenerationResult
-handleGeneratedInstructions(InstrIt ItBegin,
-                            planning::InstructionGenerationContext &InstrGenCtx,
-                            const planning::RequestLimit &Limit) {
-  auto &MBB = InstrGenCtx.MBB;
-  auto &ProgCtx = InstrGenCtx.ProgCtx;
-  auto &State = ProgCtx.getLLVMState();
+static void rollbackGeneratedInstructions(MachineBasicBlock &MBB,
+                                          MachineBasicBlock::iterator ItBegin,
+                                          MachineBasicBlock::iterator ItEnd) {
+  LLVM_DEBUG({
+    dbgs() << "Generated instructions: \n";
+    printInstructions(dbgs(), ItBegin, ItEnd);
+    dbgs() << "are not valid. Regeneration...\n";
+  });
+  MBB.erase(ItBegin, ItEnd);
+}
+
+static GenerationResult checkGeneratedInstructionsSize(
+    MachineBasicBlock::iterator ItBegin,
+    planning::InstructionGenerationContext &InstrGenCtx,
+    const planning::RequestLimit &Limit, GenerationStatistics Stats) {
+  if (Limit.isSizeLimit() &&
+      Stats.GeneratedSize > Limit.getSizeLeft(InstrGenCtx.Stats)) {
+    rollbackGeneratedInstructions(InstrGenCtx.MBB, ItBegin, InstrGenCtx.Ins);
+    return {GenerationStatus::SizeFailed, {}};
+  }
+
+  return {GenerationStatus::Ok, Stats};
+}
+
+static GenerationResult prepareGeneratedInstructions(
+    MachineBasicBlock::iterator ItBegin,
+    planning::InstructionGenerationContext &InstrGenCtx,
+    const planning::RequestLimit &Limit) {
   auto ItEnd = InstrGenCtx.Ins;
-  auto &SimCtx = InstrGenCtx.SimCtx;
 
-  LLVM_DEBUG(dbgs() << "Handling generated instructions:\n");
-  if (ItBegin == ItEnd)
-    LLVM_DEBUG(dbgs() << "[empty]\n");
-  else
-    LLVM_DEBUG(std::for_each(ItBegin, ItEnd,
-                             [](MachineInstr &MI) { MI.print(dbgs()); }));
+  LLVM_DEBUG({
+    dbgs() << "Handling generated instructions:\n";
+    if (ItBegin == ItEnd)
+      dbgs() << "[empty]\n";
+    else
+      printInstructions(dbgs(), ItBegin, ItEnd);
+  });
 
+  auto &State = InstrGenCtx.ProgCtx.getLLVMState();
   auto GeneratedCodeSize = State.getCodeBlockSize(ItBegin, ItEnd);
   auto PrimaryInstrCount = countPrimaryInstructions(ItBegin, ItEnd);
-  auto ReportGenerationResult =
-      [ItBegin, ItEnd, &GeneratedCodeSize, PrimaryInstrCount,
-       &MBB](GenerationStatus Code) -> GenerationResult {
-    if (Code == GenerationStatus::Ok)
-      return {/* Status */ Code, {PrimaryInstrCount, GeneratedCodeSize}};
-    if (Code == GenerationStatus::InterpretFailed)
-      return {/* Status */ Code, {0, GeneratedCodeSize}};
+  return checkGeneratedInstructionsSize(ItBegin, InstrGenCtx, Limit,
+                                        {PrimaryInstrCount, GeneratedCodeSize});
+}
 
-    LLVM_DEBUG(reportGeneratorRollback(ItBegin, ItEnd));
-    MBB.erase(ItBegin, ItEnd);
-    return {/* Status */ Code, /* Stats */ {0, 0}};
-  };
-
-  // Check size requirements before any backtrack execution
-  if (sizeLimitIsExceeded(Limit, InstrGenCtx.Stats, GeneratedCodeSize))
-    return ReportGenerationResult(GenerationStatus::SizeFailed);
-
-  if (!SimCtx.hasTrackingMode()) {
-    controlNaNPropagation(ItBegin, ItEnd, InstrGenCtx);
-    return ReportGenerationResult(GenerationStatus::Ok);
-  }
-
-  auto InterpretInstrsResult =
-      interpretInstrs(ItBegin, ItEnd, ProgCtx.getLLVMState(), SimCtx);
-  if (InterpretInstrsResult != GenerationStatus::Ok)
-    return ReportGenerationResult(InterpretInstrsResult);
-
+static GenerationResult finalizeGeneratedInstructions(
+    MachineBasicBlock::iterator ItBegin,
+    planning::InstructionGenerationContext &InstrGenCtx,
+    const planning::RequestLimit &Limit, GenerationStatistics Stats) {
+  auto ItEnd = InstrGenCtx.Ins;
+  auto &SimCtx = InstrGenCtx.SimCtx;
   controlNaNPropagation(ItBegin, ItEnd, InstrGenCtx);
 
-  if (!SimCtx.SCI)
-    return ReportGenerationResult(GenerationStatus::Ok);
+  if (!SimCtx.hasTrackingMode() || !SimCtx.SCI)
+    return {GenerationStatus::Ok, Stats};
 
-  if (PrimaryInstrCount == 0) {
-    LLVM_DEBUG(
-        dbgs() << "Ignoring selfcheck for the supportive instruction\n";);
-    return ReportGenerationResult(GenerationStatus::Ok);
+  if (Stats.NumOfPrimaryInstrs == 0) {
+    LLVM_DEBUG(dbgs() << "Ignoring selfcheck for a support instruction\n";);
+    return {GenerationStatus::Ok, Stats};
   }
-  assert(PrimaryInstrCount >= 1);
   assert(!InstrGenCtx.Stats.UnableToFitAnymore &&
          "There is no room left for selfcheck");
   assert(SimCtx.SCI);
 
+  auto &ProgCtx = InstrGenCtx.ProgCtx;
+  auto &State = ProgCtx.getLLVMState();
   // Collect instructions that can and should be selfchecked.
   auto SelfcheckCandidates =
       collectSelfcheckCandidates(ItBegin, ItEnd, InstrGenCtx.getCommonCfg(),
@@ -694,7 +685,7 @@ handleGeneratedInstructions(InstrIt ItBegin,
 
   // Collect def registers from the candidates.
   // Use SetVector as we want to preserve order of insertion.
-  SetVector<SelfcheckAnnotationInfo<InstrIt>> OpsToCheck;
+  SetVector<SelfcheckAnnotationInfo<MachineBasicBlock::iterator>> OpsToCheck;
   const auto &ST = State.getSnippyTarget();
   const auto &SelfcheckCfg = InstrGenCtx.getCommonCfg().TrackCfg.Selfcheck;
   // Reverse traversal as we need to sort definitions by their last use.
@@ -710,10 +701,33 @@ handleGeneratedInstructions(InstrIt ItBegin,
     generateMemoryBasedSelfcheckRoutine(OpsToCheck, InstrGenCtx);
 
   // Check size requirements after selfcheck addition.
-  GeneratedCodeSize = State.getCodeBlockSize(ItBegin, ItEnd);
-  if (sizeLimitIsExceeded(Limit, InstrGenCtx.Stats, GeneratedCodeSize))
-    return ReportGenerationResult(GenerationStatus::SizeFailed);
-  return ReportGenerationResult(GenerationStatus::Ok);
+  Stats.GeneratedSize = State.getCodeBlockSize(ItBegin, ItEnd);
+  return checkGeneratedInstructionsSize(ItBegin, InstrGenCtx, Limit, Stats);
+}
+
+static GenerationResult
+handleGeneratedInstructions(MachineBasicBlock::iterator ItBegin,
+                            planning::InstructionGenerationContext &InstrGenCtx,
+                            const planning::RequestLimit &Limit) {
+  auto Result = prepareGeneratedInstructions(ItBegin, InstrGenCtx, Limit);
+  if (Result.Status != GenerationStatus::Ok)
+    return Result;
+
+  auto &SimCtx = InstrGenCtx.SimCtx;
+  if (SimCtx.hasTrackingMode()) {
+    auto ItEnd = InstrGenCtx.Ins;
+    auto &State = InstrGenCtx.ProgCtx.getLLVMState();
+    auto Status = interpretInstrs(ItBegin, ItEnd, State, SimCtx);
+    if (Status == GenerationStatus::BacktrackingFailed) {
+      rollbackGeneratedInstructions(InstrGenCtx.MBB, ItBegin, ItEnd);
+      return {Status, {}};
+    }
+    if (Status == GenerationStatus::InterpretFailed)
+      return {Status, {0, Result.Stats.GeneratedSize}};
+  }
+
+  return finalizeGeneratedInstructions(ItBegin, InstrGenCtx, Limit,
+                                       Result.Stats);
 }
 
 static MachineOperand createRegAsOperand(Register Reg, unsigned Flags,
@@ -1700,6 +1714,7 @@ processGenerationResult(const planning::RequestLimit &Limit,
     return;
   }
   case GenerationStatus::Ok:
+    InstrGenCtx.Stats.merge(IntRes.Stats);
     return;
   }
 }
@@ -1709,11 +1724,22 @@ MachineBasicBlock::iterator processGeneratedInstructions(
     planning::InstructionGenerationContext &InstrGenCtx,
     const planning::RequestLimit &Limit) {
   auto ItEnd = InstrGenCtx.Ins;
-  auto IntRes =
+  auto Result =
       handleGeneratedInstructions(std::next(ItBegin), InstrGenCtx, Limit);
-  processGenerationResult(Limit, InstrGenCtx, IntRes);
-  InstrGenCtx.Stats.merge(IntRes.Stats);
+  processGenerationResult(Limit, InstrGenCtx, Result);
   return std::prev(ItEnd);
+}
+
+static void
+processGeneratedBundle(MachineBasicBlock::iterator ItBegin,
+                       planning::InstructionGenerationContext &InstrGenCtx,
+                       const planning::RequestLimit &Limit) {
+  auto Result = prepareGeneratedInstructions(ItBegin, InstrGenCtx, Limit);
+  if (Result.Status == GenerationStatus::Ok) {
+    Result = finalizeGeneratedInstructions(ItBegin, InstrGenCtx, Limit,
+                                           Result.Stats);
+  }
+  processGenerationResult(Limit, InstrGenCtx, Result);
 }
 
 template <typename T>
@@ -1858,6 +1884,28 @@ void generate(planning::FunctionRequest &FunctionGenRequest,
                    MAI);
 }
 
+static void
+generateBundleInstruction(const planning::InstructionRequest &IR,
+                          planning::InstructionGenerationContext &InstrGenCtx,
+                          const planning::RequestLimit &Limit) {
+  auto &MBB = InstrGenCtx.MBB;
+  auto &State = InstrGenCtx.ProgCtx.getLLVMState();
+  auto &SimCtx = InstrGenCtx.SimCtx;
+  auto Status = GenerationStatus::BacktrackingFailed;
+  while (Status == GenerationStatus::BacktrackingFailed) {
+    auto ItPrev = MBB.empty() ? MBB.begin() : std::prev(InstrGenCtx.Ins);
+    generateInstruction(State.getInstrInfo().get(IR.Opcode), InstrGenCtx,
+                        to_vector(IR.Preselected), IR.MetadataMark);
+    if (!SimCtx.hasTrackingMode())
+      return;
+    auto ItBegin = std::next(ItPrev);
+    Status = interpretInstrs(ItBegin, InstrGenCtx.Ins, State, SimCtx);
+    if (Status == GenerationStatus::BacktrackingFailed)
+      rollbackGeneratedInstructions(MBB, ItBegin, InstrGenCtx.Ins);
+    processGenerationResult(Limit, InstrGenCtx, {Status, {}});
+  }
+}
+
 void generate(const planning::InstructionGroupRequest &IG,
               planning::InstructionGenerationContext &InstrGenCtx) {
   LLVM_DEBUG(dbgs() << "Generating IG:\n");
@@ -1898,20 +1946,21 @@ void generate(const planning::InstructionGroupRequest &IG,
 
     planning::InstrRequestRange Range(IG, InstrGenCtx.Stats);
     for (auto &&IR : Range) {
+      if (IG.isInseparableBundle()) {
+        generateBundleInstruction(IR, InstrGenCtx, IG.limit());
+        continue;
+      }
       generateInstruction(InstrInfo.get(IR.Opcode), InstrGenCtx,
                           std::move(IR.Preselected), IR.MetadataMark);
-
-      if (!IG.isInseparableBundle()) {
-        ItBegin =
-            processGeneratedInstructions(ItBegin, InstrGenCtx, IG.limit());
-        if (GenerateInsertionPointHints && !IR.MetadataMark)
-          generateInsertionPointHint(InstrGenCtx);
-      }
+      ItBegin = processGeneratedInstructions(ItBegin, InstrGenCtx, IG.limit());
+      if (GenerateInsertionPointHints && !IR.MetadataMark)
+        generateInsertionPointHint(InstrGenCtx);
     }
   }
-  // If instructions were not already postprocessed.
+  // Instructions of a bundle are executed on the model one by one, but
+  // then must be processed all at once.
   if (IG.isInseparableBundle())
-    processGeneratedInstructions(ItBegin, InstrGenCtx, IG.limit());
+    processGeneratedBundle(std::next(ItBegin), InstrGenCtx, IG.limit());
   if (!IG.isLimitReached(InstrGenCtx.Stats)) {
     auto &Ctx = ProgCtx.getLLVMState().getCtx();
     snippy::fatal(Ctx, "Generation failure",

@@ -1,0 +1,31 @@
+# REQUIRES: riscv-snippy-model-any
+# COM: This test checks that burst generation retries DIV with a zero divisor.
+
+# RUN: llvm-snippy %s |& FileCheck %s
+
+# CHECK-NOT: DIV $x{{[0-9]+}}, $x0
+# CHECK: DIV $x{{[0-9]+}},
+# CHECK-NOT: DIV $x{{[0-9]+}}, $x0
+
+options:
+  mtriple: riscv64
+  mattr: +m
+  num-instrs: 1000
+  backtrack: true
+  init-regs-in-elf: true
+  dump-mf: true
+
+include:
+  - ../../Inputs/sections.yaml
+
+histogram:
+  - [ADD, 1.0]
+  - [LUI, 1.0]
+  - [DIV, 1.0]
+
+burst:
+  mode: custom
+  min-size: 8
+  max-size: 8
+  groupings:
+    - [ADD, LUI, DIV]
