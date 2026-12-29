@@ -15,6 +15,7 @@
 #ifndef LLVM_TOOLS_LLVM_SNIPPY_LIB_TARGET_AARCH64_AARCH64GENERATED_H
 #define LLVM_TOOLS_LLVM_SNIPPY_LIB_TARGET_AARCH64_AARCH64GENERATED_H
 
+#include "AArch64FPInfo.h"
 #include "MCTargetDesc/AArch64MCTargetDesc.h"
 
 #include "AArch64Generated.inc"

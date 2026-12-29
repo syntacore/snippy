@@ -1,0 +1,45 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -dump-mi -last-instr= |& FileCheck %s
+# RUN: llvm-objdump --mattr=+fullfp16 -d %t.elf | FileCheck %s --check-prefix=DIS
+
+options:
+  mtriple: aarch64
+  mattr: +fullfp16
+  num-instrs: 20000
+  verify-mi: true
+  verify-gen-histogram: true
+  histogram-must-succeed: true
+
+include:
+  - ../Inputs/simple_sections.yaml
+
+fpu-config:
+  overwrite:
+    mode: disabled
+
+histogram:
+  - ['F(ADD|SUB|MUL|MULX|DIV|MLA|MLS|MAX|MIN|MAXNM|MINNM|ADDP|MAXP|MINP|MAXNMP|MINNMP|RECPS|RSQRTS)v(4f16|8f16|2f32|4f32|2f64)', 1.0]
+  - ['F(ABS|NEG|SQRT|RINTN|RINTP|RINTM|RINTZ|RINTA|RINTX|RINTI|RECPE|RSQRTE)v(4f16|8f16|2f32|4f32|2f64)', 1.0]
+  - ['F(MUL|MULX|MLA|MLS)v(1i16|1i32|1i64|4i16|8i16|2i32|4i32|2i64)_indexed', 1.0]
+  - ['(SCVTF|UCVTF)v(1i16|1i32|1i64|4f16|8f16|2f32|4f32|2f64)', 1.0]
+  - ['FCVT(L|N)v(2i32|4i32|4i16|8i16)', 1.0]
+  - ['FCVTXNv(1i64|2f32|4f32)', 1.0]
+  - ['F(ADDP|MAXP|MINP|MAXNMP|MINNMP)v2i(16|32|64)p', 1.0]
+  - ['F(MAXV|MINV|MAXNMV|MINNMV)v(4i16v|8i16v|4i32v)', 1.0]
+  - ['FMOVv(4f16|8f16|2f32|4f32|2f64)_ns', 1.0]
+
+# CHECK-DAG: FADDv8f16
+# CHECK-DAG: FADDv4f32
+# CHECK-DAG: FADDv2f64
+# CHECK-DAG: FMLAv4i32_indexed
+# CHECK-DAG: FMLAv1i16_indexed
+# CHECK-DAG: FMULv2i64_indexed
+# CHECK-DAG: FCVTLv8i16
+# CHECK-DAG: FCVTNv4i32
+# CHECK-DAG: FCVTXNv4f32
+# CHECK-DAG: FMAXNMVv8i16v
+# CHECK-DAG: FADDPv2i64p
+# CHECK-DAG: SCVTFv4f32
+# CHECK-DAG: FMOVv8f16_ns
+# DIS: file format elf64-littleaarch64
+# DIS-NOT: <unknown>

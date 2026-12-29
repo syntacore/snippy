@@ -1,0 +1,22 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -dump-mf |& FileCheck %s
+
+options:
+  mtriple: aarch64
+  mattr: +fullfp16
+  # Single instruction into the only free register (V0): a deterministic
+  # baseline -- with overwrite disabled no INS may appear at all.
+  num-instrs: 1
+  verify-mi: true
+  reserved-regs-list: ['[BHSDQ]([1-9]|[12][0-9]|3[01])']
+
+include:
+  - ../../Inputs/simple_sections.yaml
+
+histogram: [[FADDv8f16, 1.0]]
+fpu-config:
+  overwrite:
+    mode: disabled
+
+# CHECK: FADDv8f16
+# CHECK-NOT: INSvi16gpr

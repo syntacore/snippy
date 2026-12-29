@@ -18,6 +18,19 @@ namespace llvm {
 namespace snippy {
 
 struct AArch64RegisterState : public IRegisterState {
+  unsigned FPWidth;
+  const MCSubtargetInfo *ST;
+  std::vector<uint64_t> XRegs;
+  std::vector<APInt> VRegs;
+  uint32_t FPCR = 0;
+  uint32_t FPSR = 0;
+
+  explicit AArch64RegisterState(unsigned FPWidth, const MCSubtargetInfo *ST)
+      : FPWidth(FPWidth), ST(ST), XRegs(31),
+        VRegs(FPWidth ? 32 : 0, APInt(FPWidth ? FPWidth : 1, 0)) {
+    assert(FPWidth == 0 || FPWidth == 64 || FPWidth == 128);
+  }
+
   void loadFromYamlFile(StringRef, WarningsT &, const SnippyTarget &) override;
   void saveAsYAMLFile(raw_ostream &) const override;
 

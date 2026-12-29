@@ -549,6 +549,16 @@ controlNaNPropagation(InstrIt Begin, InstrIt End,
   auto &NaNIdent = InstrGenCtx.NaNIdent;
   auto &FPUConfig = InstrGenCtx.getCommonCfg().FPUConfig;
   auto &Tgt = State.getSnippyTarget();
+  auto &Handler = InstrGenCtx.FPNaNHandler;
+  if (Handler) {
+    auto Last = std::prev(End);
+    Handler->process(Begin, End, InstrGenCtx);
+    if (SimCtx.hasTrackingMode() &&
+        interpretInstrs(++Last, End, State, SimCtx) != GenerationStatus::Ok)
+      snippy::fatal("Internal error",
+                    "Failed to execute float overwrite on model");
+    return;
+  }
   auto Filtered =
       llvm::make_filter_range(llvm::make_range(Begin, End), [&](auto &MI) {
         return (MI.getNumDefs() == 1) && hasFRegDestination(MI, Tgt);
@@ -770,8 +780,7 @@ static MachineOperand pregenerateOneOperand(
   // of being misrouted into the immediate-generation path.
   bool IsRegisterOperand =
       OpType == MCOI::OperandType::OPERAND_REGISTER ||
-      (OperandRegClassID >= 0 &&
-       OpType != MCOI::OperandType::OPERAND_MEMORY);
+      (OperandRegClassID >= 0 && OpType != MCOI::OperandType::OPERAND_MEMORY);
 
   if (IsRegisterOperand) {
     assert(OperandRegClassID != -1);
@@ -791,7 +800,8 @@ static MachineOperand pregenerateOneOperand(
       SnippyTgt.excludeRegsForOperand(InstrGenCtx, RegClass, InstrDesc, OpIndex,
                                       PregeneratedOperands, Exclude);
       SnippyTgt.includeRegs(Opcode, RegClass, Include);
-      bool IsDst = Preselected.getFlags() & static_cast<unsigned>(RegState::Define);
+      bool IsDst =
+          Preselected.getFlags() & static_cast<unsigned>(RegState::Define);
       AccessMaskBit Mask = IsDst ? AccessMaskBit::W : AccessMaskBit::R;
 
       auto CustomMask =
@@ -1269,9 +1279,9 @@ randomInstruction(const MCInstrDesc &InstrDesc,
     copy(PreselectedIn, Preselected.begin());
   assert(Preselected.size() == TotalNum);
   for (auto &&[OpIdx, OpInfo] : enumerate(Preselected)) {
-    OpInfo.setFlags(OpInfo.getFlags() |
-                    (OpIdx < NumDefs ? static_cast<unsigned>(RegState::Define)
-                                     : 0));
+    OpInfo.setFlags(
+        OpInfo.getFlags() |
+        (OpIdx < NumDefs ? static_cast<unsigned>(RegState::Define) : 0));
     auto TiedTo = InstrDesc.getOperandConstraint(OpIdx, MCOI::TIED_TO);
     if (TiedTo >= 0)
       OpInfo.setTiedTo(TiedTo);

@@ -20,6 +20,9 @@ add_llvm_library(LLVMSnippyAArch64
   DISABLE_LLVM_LINK_LLVM_DYLIB
   STATIC
   Target.cpp
+  AArch64RegisterState.cpp
+  AArch64FPNaN.cpp
+  AArch64FPNaNState.cpp
 
   DEPENDS
   intrinsics_gen

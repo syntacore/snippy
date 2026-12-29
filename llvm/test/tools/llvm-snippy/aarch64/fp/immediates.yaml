@@ -1,0 +1,44 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -dump-mi |& FileCheck %s
+
+options:
+  mtriple: aarch64
+  mattr: +fullfp16
+  num-instrs: 100
+  verify-mi: true
+  verify-gen-histogram: true
+  histogram-must-succeed: true
+
+include:
+  - ../Inputs/simple_sections.yaml
+
+fpu-config:
+  overwrite:
+    mode: disabled
+
+histogram:
+  - [FMOVDi, 1.0]
+  - [FMOVXDHighr, 1.0]
+  - [SCVTFSWDri, 1.0]
+  - [SCVTFSXDri, 1.0]
+  - [FCCMPDrr, 1.0]
+  - [FMULv4i32_indexed, 1.0]
+
+imm-hist:
+  opcodes:
+    - 'FMOVDi': [[255, 1.0]]
+    - 'FMOVXDHighr': [[1, 1.0]]
+    - 'SCVTFSWDri': [[32, 1.0]]
+    - 'SCVTFSXDri': [[64, 1.0]]
+    - 'FCCMPDrr':
+        operands:
+          - [[15, 1.0]]
+          - [[14, 1.0]]
+    - 'FMULv4i32_indexed': [[3, 1.0]]
+
+# CHECK-DAG: FMOVDi 255
+# CHECK-DAG: SCVTFSWDri {{.*}}, 32
+# CHECK-DAG: SCVTFSXDri {{.*}}, 64
+# CHECK-DAG: FCCMPDrr {{.*}}, 15, 14
+# CHECK-DAG: FMULv4i32_indexed {{.*}}, 3
+# CHECK-DAG: FMOVXDHighr {{.*}}, 1

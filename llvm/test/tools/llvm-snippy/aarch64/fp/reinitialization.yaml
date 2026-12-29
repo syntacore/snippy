@@ -1,0 +1,46 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -dump-mf |& FileCheck %s
+# RUN: llvm-snippy %s -init-regs-in-elf -dump-mf |& FileCheck %s --check-prefix=INIT
+
+options:
+  mtriple: aarch64
+  mattr: +fullfp16
+  num-instrs: 100
+  verify-mi: true
+  verify-gen-histogram: true
+  histogram-must-succeed: true
+
+include:
+  - ../Inputs/simple_sections.yaml
+
+fpu-config:
+  overwrite:
+    mode: disabled
+
+histogram:
+  - [FADDHrr, 1.0]
+  - [FADDSrr, 1.0]
+  - [FADDDrr, 1.0]
+
+operands-reinitialization:
+  - type: valuegram
+    weight: 1.0
+    opcodes:
+      - 'FADDHrr':
+          - type: operands
+            values: [1.5h, 2.0h]
+      - 'FADDSrr':
+          - type: operands
+            values: [1.5f, 2.0f]
+      - 'FADDDrr':
+          - type: operands
+            values: [1.5d, 2.0d]
+
+# CHECK-DAG: FMOVWSr {{.*[[:space:]].*}}FADDHrr
+# CHECK-DAG: FMOVWSr {{.*[[:space:]].*}}FADDSrr
+# CHECK-DAG: FMOVXDr {{.*[[:space:]].*}}FADDDrr
+
+# INIT: MSR 55840,
+# INIT: MSR 55841,
+# INIT-COUNT-32: = INSvi64gpr
+# INIT-NOT: = INSvi64gpr

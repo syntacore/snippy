@@ -216,15 +216,62 @@ public:
                        const MCInstrDesc &InstrDesc)
       : SnippyOperandGenerator(InstrGenCtx, InstrDesc) {}
 
+  template <int64_t MinValue, int64_t MaxValue>
+  int64_t
+  getAArch64Immediate(const planning::PreselectedOpInfo &Preselected) const {
+    assert(MinValue <= MaxValue);
+    // FIXME: remove, when IH will support types wider than int
+    constexpr int CroppedMinValue =
+        std::clamp<int64_t>(MinValue, std::numeric_limits<int>::min(),
+                            std::numeric_limits<int>::max());
+
+    constexpr int CroppedMaxValue = std::clamp<int64_t>(
+        MaxValue, CroppedMinValue, std::numeric_limits<int>::max());
+
+    if (Preselected.isImm()) {
+      StridedImmediate StridedImm = Preselected.getImm();
+      if (StridedImm.isInitialized()) {
+        if (StridedImm.getMin() == StridedImm.getMax()) {
+          auto Value = StridedImm.getMin();
+          if (Value < MinValue || Value > MaxValue)
+            snippy::fatal("Preselected immediate is outside the operand range");
+          return Value;
+        }
+        return genImmInInterval<CroppedMinValue, CroppedMaxValue>(StridedImm);
+      }
+    }
+    const CommonPolicyConfig &Cfg = InstrGenCtx.getCommonCfg();
+    const auto &IHV = Cfg.ImmHistogram;
+    const ImmediateHistogramSequence *Seq;
+    if (IHV.holdsAlternative<ImmediateHistogramRegEx>()) {
+      const auto &OpcSettings =
+          Cfg.ImmHistMap.getConfigForOpcode(InstrDesc.getOpcode());
+      if (OpcSettings.isUniform())
+        return RandEngine::genInRangeInclusive<int64_t>(MinValue, MaxValue);
+      if (OpcSettings.isPerOperand()) {
+        const auto &Map = OpcSettings.getOperandsMap();
+        auto ImmIndex =
+            llvm::count_if(Operands, [](const auto &Op) { return Op.isImm(); });
+        if (Map.isUniformForOperand(ImmIndex))
+          return RandEngine::genInRangeInclusive<int64_t>(MinValue, MaxValue);
+        Seq = &Map.getIHForOperand(ImmIndex);
+      } else {
+        Seq = &OpcSettings.getSequence();
+      }
+    } else {
+      Seq = &IHV.get<ImmediateHistogramSequence>();
+    }
+
+    if (Seq->empty())
+      return RandEngine::genInRangeInclusive<int64_t>(MinValue, MaxValue);
+
+    return genImmInInterval<CroppedMinValue, CroppedMaxValue>(
+        Seq, StridedImmediate());
+  }
+
   unsigned getFirstImmVal() { SNIPPY_UNIMPLEMENTED(); }
 
   unsigned getLastImmVal() { SNIPPY_UNIMPLEMENTED(); }
-
-  AArch64CC::CondCode getCondCode() { SNIPPY_UNIMPLEMENTED(); }
-
-  APFloat getFPImm() { SNIPPY_UNIMPLEMENTED(); }
-
-  bool getFPImmIsExact() { SNIPPY_UNIMPLEMENTED(); }
 
   unsigned getBarrier() { SNIPPY_UNIMPLEMENTED(); }
 
@@ -244,12 +291,13 @@ public:
     const auto &State = ProgCtx.getLLVMState();
     const auto &RegInfo = State.getRegInfo();
     const auto &SnippyTgt = State.getSnippyTarget();
-    bool IsDst = Selected.getFlags() &
-                 static_cast<unsigned>(RegState::Define);
+    bool IsDst = Selected.getFlags() & static_cast<unsigned>(RegState::Define);
     AccessMaskBit Mask = IsDst ? AccessMaskBit::W : AccessMaskBit::R;
     if (Selected.isTiedTo()) {
       return Operands[Selected.getTiedTo()].getReg();
     }
+    if (Selected.isReg())
+      return Selected.getReg();
     auto &RegClass = RegInfo.getRegClass(OperandRegClassID);
     auto ExpectedReg =
         RegGen.generate(RegClass, OperandRegClassID, RegInfo, RP, MBB,
@@ -416,6 +464,19 @@ public:
     default:
       snippy::fatal("Unsupported instruction for Shifted Immediate");
     }
+    if (Preselected[0].isImm() && Preselected[1].isImm()) {
+      auto Imm = Preselected[0].getImm();
+      auto Shift = Preselected[1].getImm();
+      if (Imm.isInitialized() && Shift.isInitialized() &&
+          Imm.getMin() == Imm.getMax() && Shift.getMin() == Shift.getMax()) {
+        if (Imm.getMin() < 0 || Imm.getMax() >= (1LL << ImmWidth) ||
+            !llvm::is_contained(Shifts, Shift.getMin()))
+          snippy::fatal("Invalid preselected shifted immediate");
+        Operands.push_back(MachineOperand::CreateImm(Imm.getMin()));
+        Operands.push_back(MachineOperand::CreateImm(Shift.getMin()));
+        return;
+      }
+    }
     auto [Imm, Shift] = getShiftedImm<uint64_t>(ImmWidth, Shifts);
     Operands.push_back(MachineOperand::CreateImm(Imm));
     Operands.push_back(MachineOperand::CreateImm(Shift));
@@ -535,17 +596,17 @@ public:
 
   void addVectorReg128Operands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addRegOperands(Preselected);
   }
 
   void addVectorRegLoOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addRegOperands(Preselected);
   }
 
   void addVectorReg0to7Operands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addRegOperands(Preselected);
   }
 
   template <AArch64Operand::VecListIndexType RegTy, unsigned NumRegs,
@@ -574,7 +635,14 @@ public:
   template <unsigned ImmIs0, unsigned ImmIs1>
   void addExactFPImmOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addBoundedImmOperands<0, 1>(Preselected);
+  }
+
+  template <int64_t Min, int64_t Max>
+  void addBoundedImmOperands(
+      llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
+    Operands.push_back(MachineOperand::CreateImm(
+        getAArch64Immediate<Min, Max>(Preselected[0])));
   }
 
   void addImmOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
@@ -586,7 +654,8 @@ public:
       return;
     }
     Operands.push_back(MachineOperand::CreateImm(
-        getImmediate<0, std::numeric_limits<int>::max()>(Preselected[0])));
+        getAArch64Immediate<0, std::numeric_limits<int>::max()>(
+            Preselected[0])));
   }
 
   template <int ShiftWidth>
@@ -609,7 +678,8 @@ public:
 
   void
   addCondCodeOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    Operands.push_back(MachineOperand::CreateImm(getCondCode()));
+    Operands.push_back(MachineOperand::CreateImm(
+        getAArch64Immediate<AArch64CC::EQ, AArch64CC::NV>(Preselected[0])));
   }
 
   void addAdrpLabelOperands(
@@ -656,8 +726,15 @@ public:
   template <typename T>
   void addLogicalImmOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
+    if (Preselected[0].isImm() && Preselected[0].getImm().isInitialized() &&
+        Preselected[0].getImm().getMin() == Preselected[0].getImm().getMax()) {
+      // MC-generated initialization sequences already contain the encoding.
+      Operands.push_back(
+          MachineOperand::CreateImm(Preselected[0].getImm().getMin()));
+      return;
+    }
     const std::make_unsigned_t<T> V =
-        getImmediate<0, std::numeric_limits<T>::max()>(Preselected[0]);
+        getAArch64Immediate<0, std::numeric_limits<T>::max()>(Preselected[0]);
     uint64_t Enc = AArch64_AM::encodeLogicalImmediate(V, sizeof(T) * CHAR_BIT);
     Operands.push_back(MachineOperand::CreateImm(Enc));
   }
@@ -665,8 +742,14 @@ public:
   template <typename T>
   void addLogicalImmNotOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
+    if (Preselected[0].isImm() && Preselected[0].getImm().isInitialized() &&
+        Preselected[0].getImm().getMin() == Preselected[0].getImm().getMax()) {
+      Operands.push_back(
+          MachineOperand::CreateImm(Preselected[0].getImm().getMin()));
+      return;
+    }
     const std::make_unsigned_t<T> V = ~static_cast<std::make_unsigned_t<T>>(
-        getImmediate<0, std::numeric_limits<T>::max()>(Preselected[0]));
+        getAArch64Immediate<0, std::numeric_limits<T>::max()>(Preselected[0]));
     uint64_t Enc = AArch64_AM::encodeLogicalImmediate(V, sizeof(T) * CHAR_BIT);
     Operands.push_back(MachineOperand::CreateImm(Enc));
   }
@@ -703,8 +786,8 @@ public:
 
   void
   addFPImmOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    Operands.push_back(MachineOperand::CreateImm(
-        AArch64_AM::getFP64Imm(getFPImm().bitcastToAPInt())));
+    Operands.push_back(
+        MachineOperand::CreateImm(getAArch64Immediate<0, 255>(Preselected[0])));
   }
 
   void
@@ -719,12 +802,14 @@ public:
 
   void addMRSSystemRegisterOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addBoundedImmOperands<AArch64SysReg::FPCR, AArch64SysReg::FPSR>(
+        Preselected);
   }
 
   void addMSRSystemRegisterOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addBoundedImmOperands<AArch64SysReg::FPCR, AArch64SysReg::FPSR>(
+        Preselected);
   }
 
   void addSystemPStateFieldWithImm0_1Operands(
@@ -767,8 +852,8 @@ public:
     Operands.push_back(MachineOperand::CreateImm(getBTIHint()));
   }
 
-  void
-  addTIndexHintOperands(llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
+  void addTIndexHintOperands(
+      llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
     Operands.push_back(MachineOperand::CreateImm(getTIndexHint()));
   }
 
@@ -893,13 +978,12 @@ public:
 
   void addComplexRotationEvenOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    SNIPPY_UNIMPLEMENTED();
+    addBoundedImmOperands<0, 3>(Preselected);
   }
 
   void addComplexRotationOddOperands(
       llvm::ArrayRef<planning::PreselectedOpInfo> Preselected) {
-    // TODO: fix it
-    SNIPPY_UNIMPLEMENTED();
+    addBoundedImmOperands<0, 1>(Preselected);
   }
 
   virtual void

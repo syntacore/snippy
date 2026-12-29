@@ -34,6 +34,9 @@ InstructionGenerationContext::InstructionGenerationContext(
     : MBB(MBB), Ins(Ins), ProgCtx(ProgCtx), SimCtx(SimCtx),
       NaNIdent(ProgCtx.getLLVMState().getSnippyTarget().getFPRegsCount(
           MBB.getParent()->getSubtarget())),
+      FPNaNHandler(ProgCtx.getLLVMState()
+                       .getSnippyTarget()
+                       .createFPNaNPropagationHandler()),
       RPS(ProgCtx) {
   switchConfig();
 }
@@ -45,6 +48,9 @@ InstructionGenerationContext::InstructionGenerationContext(
       ProgCtx(ProgCtx), SimCtx(*NullSimCtx),
       NaNIdent(ProgCtx.getLLVMState().getSnippyTarget().getFPRegsCount(
           MBB.getParent()->getSubtarget())),
+      FPNaNHandler(ProgCtx.getLLVMState()
+                       .getSnippyTarget()
+                       .createFPNaNPropagationHandler()),
       RPS(ProgCtx) {
   switchConfig();
 }
@@ -71,6 +77,9 @@ InstructionGenerationContext::InstructionGenerationContext(
       ProgCtx(GC.getProgramContext()), SimCtx(*NullSimCtx),
       NaNIdent(ProgCtx.getLLVMState().getSnippyTarget().getFPRegsCount(
           MBB.getParent()->getSubtarget())),
+      FPNaNHandler(ProgCtx.getLLVMState()
+                       .getSnippyTarget()
+                       .createFPNaNPropagationHandler()),
       RPS(ProgCtx, RPW) {
   append(&GC.getMemoryAccessSampler());
   switchConfig(*GC.getConfig().CommonPolicyCfg);

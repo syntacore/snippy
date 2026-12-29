@@ -156,6 +156,14 @@ struct InstructionRequest;
 } // namespace planning
 using planning::InstructionGenerationContext;
 
+class FPNaNPropagationHandler {
+public:
+  virtual ~FPNaNPropagationHandler() = default;
+  virtual void process(MachineBasicBlock::iterator Begin,
+                       MachineBasicBlock::iterator End,
+                       InstructionGenerationContext &IGC) = 0;
+};
+
 class SnippyTarget {
 public:
   SnippyTarget() = default;
@@ -445,6 +453,12 @@ public:
                         const CommonPolicyConfig &Cfg) const = 0;
 
   virtual bool canProduceNaN(const MCInstrDesc &InstrDesc) const = 0;
+
+  // Use the common scalar algorithm unless the target provides a handler.
+  virtual std::unique_ptr<FPNaNPropagationHandler>
+  createFPNaNPropagationHandler() const {
+    return nullptr;
+  }
 
   // Checks if there is an MCRegister associated with the provided `Reg` that
   // can be marked as NaN. Returns an optional pair containing the associated

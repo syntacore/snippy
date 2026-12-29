@@ -1,0 +1,24 @@
+# REQUIRES: riscv-snippy-model-None
+# RUN: llvm-snippy %s -dump-mf |& FileCheck %s
+
+options:
+  mtriple: aarch64
+  mattr: +fullfp16
+  # Single scalar op into the only free register: exactly one lane (0)
+  # may be overwritten -- no extra INS.
+  num-instrs: 1
+  verify-mi: true
+  reserved-regs-list: ['[BHSDQ]([1-9]|[12][0-9]|3[01])']
+
+include:
+  - ../../Inputs/simple_sections.yaml
+
+histogram: [[FADDHrr, 1.0]]
+fpu-config:
+  overwrite:
+    mode: if-all-operands
+    range: {min: 1, max: 1}
+
+# CHECK: FADDHrr
+# CHECK: INSvi16gpr {{.*}}, 0,
+# CHECK-NOT: INSvi16gpr

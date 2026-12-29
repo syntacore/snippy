@@ -13,6 +13,7 @@
 #include "AArch64AsmGenerator.h"
 #include "AArch64AsmPrinter.h"
 #include "AArch64ExpandImm.h"
+#include "AArch64FPNaN.h"
 #include "AArch64Generated.h"
 #include "AArch64InstrInfo.h"
 #include "AArch64RegisterInfo.h"
@@ -150,9 +151,10 @@ static bool expandMOVImm(APInt Value, MCRegister DstReg,
     case AArch64::MOVNXi:
     case AArch64::MOVZWi:
     case AArch64::MOVZXi: {
-      Insts.push_back(
-          MCInstBuilder(I->Opcode).addReg(DstReg).addImm(I->Op1.value()).addImm(
-              I->Op2.value()));
+      Insts.push_back(MCInstBuilder(I->Opcode)
+                          .addReg(DstReg)
+                          .addImm(I->Op1.value())
+                          .addImm(I->Op2.value()));
     } break;
     case AArch64::MOVKWi:
     case AArch64::MOVKXi: {
@@ -177,6 +179,47 @@ public:
   void generateWriteValueSeq(InstructionGenerationContext &IGC, APInt Value,
                              MCRegister DestReg,
                              SmallVectorImpl<MCInst> &Insts) const override {
+    auto &RI = IGC.ProgCtx.getLLVMState().getRegInfo();
+    if (AArch64::FPR8RegClass.contains(DestReg) ||
+        AArch64::FPR16RegClass.contains(DestReg) ||
+        AArch64::FPR32RegClass.contains(DestReg) ||
+        AArch64::FPR64RegClass.contains(DestReg) ||
+        AArch64::FPR128RegClass.contains(DestReg)) {
+      unsigned Width = getRegBitWidth(DestReg, IGC);
+      if (Value.getActiveBits() > Width)
+        snippy::fatal("Value does not fit in the destination FP register");
+      Value = Value.zextOrTrunc(Width);
+      auto RP = IGC.pushRegPool();
+      auto Scratch = getNonZeroReg("scratch for FP initialization", RI,
+                                   RI.getRegClass(AArch64::GPR64RegClassID),
+                                   *RP, IGC.MBB, AccessMaskBit::SupportRW);
+      auto WScratch = RI.getSubReg(Scratch, AArch64::sub_32);
+      if (Width <= 32) {
+        MCRegister SReg = DestReg;
+        if (Width < 32)
+          SReg = RI.getMatchingSuperReg(
+              DestReg, Width == 8 ? AArch64::bsub : AArch64::hsub,
+              &RI.getRegClass(AArch64::FPR32RegClassID));
+        expandMOVImm(Value.zextOrTrunc(32), WScratch, Insts);
+        Insts.push_back(
+            MCInstBuilder(AArch64::FMOVWSr).addReg(SReg).addReg(WScratch));
+      } else {
+        MCRegister DReg =
+            Width == 128 ? RI.getSubReg(DestReg, AArch64::dsub) : DestReg;
+        expandMOVImm(Value.extractBits(64, 0), Scratch, Insts);
+        Insts.push_back(
+            MCInstBuilder(AArch64::FMOVXDr).addReg(DReg).addReg(Scratch));
+        if (Width == 128) {
+          expandMOVImm(Value.extractBits(64, 64), Scratch, Insts);
+          Insts.push_back(MCInstBuilder(AArch64::INSvi64gpr)
+                              .addReg(DestReg)
+                              .addReg(DestReg)
+                              .addImm(1)
+                              .addReg(Scratch));
+        }
+      }
+      return;
+    }
     assert(Value.getBitWidth() <= 64);
     if (DestReg == AArch64::SP) {
       auto &RI = IGC.ProgCtx.getLLVMState().getRegInfo();
@@ -204,7 +247,11 @@ public:
   std::unique_ptr<IRegisterState>
   createRegisterState(const TargetGenContextInterface &TgtGenCtx,
                       const TargetSubtargetInfo &ST) const override {
-    SNIPPY_UNIMPLEMENTED();
+    const auto &Subtarget = static_cast<const AArch64Subtarget &>(ST);
+    return std::make_unique<AArch64RegisterState>(Subtarget.hasNEON()      ? 128
+                                                  : Subtarget.hasFPARMv8() ? 64
+                                                                           : 0,
+                                                  &Subtarget);
   }
 
   std::unique_ptr<TargetGenContextInterface>
@@ -247,7 +294,7 @@ public:
 
   Error checkOperandsReinitializationSupported(
       unsigned Opcode, const MCInstrInfo &InstrInfo) const override {
-    SNIPPY_UNIMPLEMENTED();
+    return Error::success();
   }
 
   std::pair<std::shared_ptr<const ModeChangingContext>, OpcodeFilterType>
@@ -293,12 +340,33 @@ public:
 
   void generateRegsInit(InstructionGenerationContext &IGC,
                         const IRegisterState &R) const override {
-    SNIPPY_UNIMPLEMENTED();
+    const auto &Regs = static_cast<const AArch64RegisterState &>(R);
+    const auto &RI = IGC.ProgCtx.getLLVMState().getRegInfo();
+    auto RP = IGC.pushRegPool();
+    if (Regs.FPWidth) {
+      writeValueToCSR(IGC, APInt(32, Regs.FPCR), AArch64SysReg::FPCR);
+      writeValueToCSR(IGC, APInt(32, Regs.FPSR), AArch64SysReg::FPSR);
+      const auto &RC =
+          RI.getRegClass(Regs.FPWidth == 128 ? AArch64::FPR128RegClassID
+                                             : AArch64::FPR64RegClassID);
+      for (auto [Idx, Value] : enumerate(Regs.VRegs)) {
+        auto Reg = RC.getRegister(Idx);
+        if (!RP->isReserved(getFirstPhysReg(Reg, RI), IGC.MBB))
+          writeValueToReg(IGC, Value, Reg);
+      }
+    }
+    // Initialize GPRs last because FP initialization uses scratch GPRs.
+    for (auto [Idx, Value] : enumerate(Regs.XRegs)) {
+      auto Reg = regIndexToMCReg(IGC, Idx, RegStorageType::XReg);
+      if (!RP->isReserved(getFirstPhysReg(Reg, RI), IGC.MBB))
+        writeValueToReg(IGC, APInt(64, Value), Reg);
+    }
   }
 
   unsigned getFPRegsCount(const TargetSubtargetInfo &ST) const override {
-    // TODO: Add FPR32
-    return AArch64::FPR64RegClass.getNumRegs();
+    return static_cast<const AArch64Subtarget &>(ST).hasFPARMv8()
+               ? AArch64::FPR64RegClass.getNumRegs()
+               : 0;
   }
 
   bool requiresCustomGeneration(const MCInstrDesc &InstrDesc) const override {
@@ -408,6 +476,7 @@ public:
 
   bool isRegClassSupported(MCRegister Reg) const override {
     return AArch64::GPR64allRegClass.contains(Reg) ||
+           AArch64::GPR32allRegClass.contains(Reg) ||
            AArch64::FPR8RegClass.contains(Reg) ||
            AArch64::FPR16RegClass.contains(Reg) ||
            AArch64::FPR32RegClass.contains(Reg) ||
@@ -680,23 +749,78 @@ public:
 
   unsigned getCSRBitWidth(unsigned CSR,
                           InstructionGenerationContext &IGC) const override {
-    SNIPPY_UNIMPLEMENTED();
+    if (CSR == AArch64SysReg::FPCR || CSR == AArch64SysReg::FPSR)
+      return 32;
+    snippy::fatal("Unsupported AArch64 system register");
   }
 
   MCRegister regIndexToMCReg(InstructionGenerationContext &IGC, unsigned RegIdx,
                              RegStorageType Storage) const override {
-    SNIPPY_UNIMPLEMENTED();
+    const auto &RI = IGC.ProgCtx.getLLVMState().getRegInfo();
+    if (Storage == RegStorageType::XReg) {
+      assert(RegIdx < 32);
+      if (RegIdx == 31)
+        return AArch64::XZR;
+      if (RegIdx == 29)
+        return AArch64::FP;
+      if (RegIdx == 30)
+        return AArch64::LR;
+      return AArch64::X0 + RegIdx;
+    }
+    assert(RegIdx < 32);
+    return RI
+        .getRegClass(Storage == RegStorageType::FReg
+                         ? AArch64::FPR64RegClassID
+                         : AArch64::FPR128RegClassID)
+        .getRegister(RegIdx);
   }
 
   RegStorageType regToStorage(Register Reg) const override {
-    SNIPPY_UNIMPLEMENTED();
+    if (AArch64::GPR64allRegClass.contains(Reg) ||
+        AArch64::GPR32allRegClass.contains(Reg))
+      return RegStorageType::XReg;
+    if (AArch64::FPR128RegClass.contains(Reg))
+      return RegStorageType::VReg;
+    if (isFloatingPoint(Reg.asMCReg()) || AArch64::FPR8RegClass.contains(Reg))
+      return RegStorageType::FReg;
+    snippy::fatal("Unsupported AArch64 register storage");
   }
 
-  unsigned regToIndex(Register Reg) const override { SNIPPY_UNIMPLEMENTED(); }
+  unsigned regToIndex(Register Reg) const override {
+    if (Reg == AArch64::FP || Reg == AArch64::W29)
+      return 29;
+    if (Reg == AArch64::LR || Reg == AArch64::W30)
+      return 30;
+    for (const auto *RC : {&AArch64::GPR64allRegClass,
+                           &AArch64::GPR32allRegClass, &AArch64::FPR8RegClass,
+                           &AArch64::FPR16RegClass, &AArch64::FPR32RegClass,
+                           &AArch64::FPR64RegClass, &AArch64::FPR128RegClass}) {
+      if (RC->contains(Reg)) {
+        if (regToStorage(Reg) == RegStorageType::XReg) {
+          if (Reg == AArch64::SP || Reg == AArch64::WSP ||
+              Reg == AArch64::XZR || Reg == AArch64::WZR)
+            return 31;
+          return Reg - (AArch64::GPR32allRegClass.contains(Reg) ? AArch64::W0
+                                                                : AArch64::X0);
+        }
+        return Reg - RC->getRegister(0);
+      }
+    }
+    snippy::fatal("Unsupported AArch64 register index");
+  }
 
   unsigned getNumRegs(RegStorageType Storage,
                       const TargetSubtargetInfo &SubTgt) const override {
-    SNIPPY_UNIMPLEMENTED();
+    const auto &ST = static_cast<const AArch64Subtarget &>(SubTgt);
+    switch (Storage) {
+    case RegStorageType::XReg:
+      return 31;
+    case RegStorageType::FReg:
+      return ST.hasFPARMv8() ? 32 : 0;
+    case RegStorageType::VReg:
+      return ST.hasNEON() ? 32 : 0;
+    }
+    llvm_unreachable("Unknown register storage");
   }
 
   unsigned
@@ -879,7 +1003,12 @@ public:
   void getPhysRegsWithoutOverlaps(
       Register RegUnit, const MCRegisterInfo &RI,
       SmallVectorImpl<Register> &OutPhysRegs) const override {
-    SNIPPY_UNIMPLEMENTED();
+    OutPhysRegs.clear();
+    if (RegUnit == AArch64::NoRegister)
+      return;
+    if (!isRegClassSupported(RegUnit.asMCReg()))
+      snippy::fatal("Unsupported AArch64 register for operand initialization");
+    OutPhysRegs.push_back(RegUnit);
   }
 
   unsigned getMaxBranchDstMod(unsigned Opcode) const override {
@@ -1071,7 +1200,9 @@ public:
   unsigned getWriteValueSequenceLength(InstructionGenerationContext &IGC,
                                        APInt Value,
                                        MCRegister Register) const override {
-    SNIPPY_UNIMPLEMENTED();
+    SmallVector<MCInst> Insts;
+    generateWriteValueSeq(IGC, Value, Register, Insts);
+    return Insts.size();
   }
 
   static void addGeneratedInstrsToBB(InstructionGenerationContext &IGC,
@@ -1103,7 +1234,7 @@ public:
   void writeValueToReg(InstructionGenerationContext &IGC, APInt Value,
                        unsigned DstReg) const override {
     if (!isRegClassSupported(DstReg)) {
-      snippy::fatal("Unsuppoerted register class, can`t store vcalue in it");
+      snippy::fatal("Unsupported register class for value initialization");
     }
 
     SmallVector<MCInst> InstrsForWrite;
@@ -1112,7 +1243,19 @@ public:
   }
   void writeValueToCSR(InstructionGenerationContext &IGC, APInt Value,
                        unsigned DstReg) const override {
-    SNIPPY_UNIMPLEMENTED();
+    if (DstReg != AArch64SysReg::FPCR && DstReg != AArch64SysReg::FPSR)
+      snippy::fatal("Unsupported AArch64 system register initialization");
+    auto &State = IGC.ProgCtx.getLLVMState();
+    const auto &RI = State.getRegInfo();
+    auto RP = IGC.pushRegPool();
+    auto Scratch = getNonZeroReg("scratch for FP control register", RI,
+                                 RI.getRegClass(AArch64::GPR64RegClassID), *RP,
+                                 IGC.MBB, AccessMaskBit::SupportRW);
+    writeValueToReg(IGC, Value.zextOrTrunc(64), Scratch);
+    getSupportInstBuilder(*this, IGC.MBB, IGC.Ins, State.getCtx(),
+                          State.getInstrInfo().get(AArch64::MSR))
+        .addImm(DstReg)
+        .addReg(Scratch);
   }
 
   void copyRegToReg(InstructionGenerationContext &IGC, MCRegister Rs,
@@ -1305,7 +1448,14 @@ public:
       InstructionGenerationContext &IGC, const MCRegisterClass &RC,
       const MCInstrDesc &InstrDesc, unsigned OpIndex,
       ArrayRef<planning::PreselectedOpInfo> PregeneratedOperands,
-      SmallVectorImpl<Register> &Result) const override {}
+      SmallVectorImpl<Register> &Result) const override {
+    if (!IGC.hasCfg<DefaultPolicyConfig>() ||
+        !IGC.getCfg<DefaultPolicyConfig>().isApplyValuegramEachInstr())
+      return;
+    // Zero registers cannot hold sampled operand values.
+    Result.push_back(AArch64::XZR);
+    Result.push_back(AArch64::WZR);
+  }
 
   void includeRegs(unsigned Opcode, const MCRegisterClass &RC,
                    SmallVectorImpl<Register> &Result) const override {}
@@ -1395,26 +1545,36 @@ public:
   }
 
   bool canProduceNaN(const MCInstrDesc &InstrDesc) const override {
-    SNIPPY_UNIMPLEMENTED();
+    const auto *Info = getFPNaNInstructionInfo(InstrDesc.getOpcode());
+    return Info ? Info->CanGenerateNaN : InstrDesc.mayRaiseFPException();
+  }
+
+  std::unique_ptr<FPNaNPropagationHandler>
+  createFPNaNPropagationHandler() const override {
+    return createAArch64FPNaNPropagationHandler(*this);
   }
 
   std::optional<std::pair<MCRegister, const MCRegisterClass *>>
   tryGetNaNRegisterAndClass(InstructionGenerationContext &InstrGenCtx,
                             MCRegister Reg) const override {
-    SNIPPY_UNIMPLEMENTED();
+    auto &RI = InstrGenCtx.ProgCtx.getLLVMState().getRegInfo();
+    for (unsigned ID : {AArch64::FPR16RegClassID, AArch64::FPR32RegClassID,
+                        AArch64::FPR64RegClassID}) {
+      const auto &RC = RI.getRegClass(ID);
+      if (RC.contains(Reg))
+        return std::make_pair(Reg, &RC);
+    }
+    return std::nullopt;
   }
 
   bool isFloatingPoint(MCRegister Reg) const override {
-    // TODO: support fp instructions
-    return false;
+    return AArch64::FPR16RegClass.contains(Reg) ||
+           AArch64::FPR32RegClass.contains(Reg) ||
+           AArch64::FPR64RegClass.contains(Reg);
   }
 
   bool isFloatingPoint(const MCInstrDesc &InstrDesc) const override {
-    LLVMContext Ctx;
-    snippy::warn(WarningName::NotAWarning, Ctx, "Unsupported",
-                 "AArch64 snippy target now does not support floating-point "
-                 "instructions.");
-    return false;
+    return snippy::isFloatingPointInstruction(InstrDesc.getOpcode());
   }
 
   std::unique_ptr<AsmPrinter>
@@ -1458,7 +1618,8 @@ public:
   }
 
   size_t getNumImmOperands(const MCInstrDesc &InstrDesc) const override {
-    SNIPPY_UNIMPLEMENTED();
+    return count_if(InstrDesc.operands(),
+                    [](const auto &Op) { return Op.RegClass < 0; });
   }
 
   bool shouldPreselectOperandInBurstMode(const MCInstrDesc &InstrDesc,

@@ -103,6 +103,7 @@ struct SimulatorContext;
 struct SnippyFunctionMetadata;
 class IAPIntSampler;
 class FloatSemanticsSamplerHolder;
+class FPNaNPropagationHandler;
 class TopLevelMemoryAccessSampler;
 namespace planning {
 
@@ -184,6 +185,8 @@ public:
 
   const SimulatorContext &SimCtx;
   NaNIdentifier NaNIdent;
+  // A null handler selects the existing common algorithm.
+  std::unique_ptr<FPNaNPropagationHandler> FPNaNHandler;
   GenerationStatistics Stats;
   TopLevelMemoryAccessSampler *MAS = nullptr;
   SnippyFunctionMetadata *SFM = nullptr;

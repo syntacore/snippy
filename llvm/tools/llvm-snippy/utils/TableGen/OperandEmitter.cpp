@@ -112,6 +112,21 @@ class AArch64OperandEmitter final : public OperandGeneratorEmitter {
   OperandInfoTy processOperands(OperandInfoTy Renders,
                                 const CodeGenInstruction &Inst) const override {
     for (auto [RenderInfo, Operand] : llvm::zip_equal(Renders, Inst.Operands)) {
+      const auto *MatchValue = Operand.Rec->getValue("ParserMatchClass");
+      if (const auto *MatchClass =
+              MatchValue ? dyn_cast<DefInit>(MatchValue->getValue())
+                         : nullptr) {
+        const auto *PMC = MatchClass->getDef();
+        if (PMC->isSubClassOf("AsmImmRange") ||
+            PMC->isSubClassOf("AsmVectorIndex")) {
+          // Reuse the assembler's bounds instead of duplicating operand ranges.
+          auto Predicate = PMC->getValueAsString("PredicateMethod");
+          auto Bounds = Predicate.drop_until([](char C) { return C == '<'; });
+          if (Bounds.empty() || !Bounds.ends_with(">"))
+            PrintFatalError(PMC->getLoc(), "Invalid AArch64 immediate bounds");
+          RenderInfo.RenderName = "addBoundedImmOperands" + Bounds.str();
+        }
+      }
       if (Operand.Rec->isSubClassOf("ComplexPattern")) {
         // NOTE: This renders will produce 2 MachineOperands, but Instrdesc
         // expect only 1 operand
@@ -127,7 +142,9 @@ class AArch64OperandEmitter final : public OperandGeneratorEmitter {
         // assume addShifterOperands can`t be first method
         assert(Render != Renders.begin());
 
-        if (std::prev(Render)->RenderName == "addImmOperands") {
+        if (std::prev(Render)->RenderName == "addImmOperands" ||
+            StringRef(std::prev(Render)->RenderName)
+                .starts_with("addBoundedImmOperands<")) {
           std::prev(Render)->RenderName = "addShiftedImmOperands";
           // NOTE: here we erase one renderer, so need to increase MINumOperands
           // to keep total operands count

@@ -1,6 +1,8 @@
 set(snippy_sources
   ${snippy_init_gtest_env}
   LLVMState.cpp
+  Target.cpp
+  FPNaN.cpp
   )
 
 set(snippy_link_libraries
@@ -15,6 +17,8 @@ endforeach()
 
 set(snippy_includes
   ${snippy_unittests_include}
+  ${LLVM_MAIN_SRC_DIR}/tools/llvm-snippy/lib/Target/AArch64
+  ${LLVM_BINARY_DIR}/tools/llvm-snippy/lib/Target/AArch64
   ${LLVM_MAIN_SRC_DIR}/lib/Target/AArch64/
   ${LLVM_BINARY_DIR}/lib/Target/AArch64
   )
